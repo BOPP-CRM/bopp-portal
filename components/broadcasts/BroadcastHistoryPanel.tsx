@@ -234,6 +234,10 @@ export default function BroadcastHistoryPanel({
     }
   };
 
+  const openDetail = (item: PortalBroadcast) => {
+    setSelectedId(item.id);
+  };
+
   const handleCancelScheduled = async (broadcast: PortalBroadcast) => {
     const result = await dialog.fire({
       title: "ยกเลิก Broadcast ที่รอส่ง?",
@@ -247,6 +251,7 @@ export default function BroadcastHistoryPanel({
     setRowBusyId(broadcast.id);
     try {
       await cancelBroadcast(broadcast.id);
+      setSelectedId(null);
       await loadHistory(offset, statusTab);
     } catch (cancelError) {
       setError(handleError(cancelError).message);
@@ -256,6 +261,7 @@ export default function BroadcastHistoryPanel({
   };
 
   const openReschedule = (broadcast: PortalBroadcast) => {
+    setSelectedId(null);
     setRescheduleId(broadcast.id);
     setRescheduleValue(
       toDatetimeLocalValue(broadcast.scheduled_at) ||
@@ -361,19 +367,18 @@ export default function BroadcastHistoryPanel({
               <th className="px-3 py-2 font-medium">กลุ่มเป้าหมาย</th>
               <th className="px-3 py-2 font-medium">รางวัล</th>
               <th className="px-3 py-2 font-medium">สถานะ</th>
-              <th className="px-3 py-2 font-medium">จัดการ</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-gray-100">
+                <td colSpan={5} className="px-3 py-8 text-center text-gray-100">
                   กำลังโหลด...
                 </td>
               </tr>
             ) : broadcasts.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-3 py-8 text-center text-gray-100">
+                <td colSpan={5} className="px-3 py-8 text-center text-gray-100">
                   ยังไม่มีประวัติ Broadcast
                 </td>
               </tr>
@@ -383,26 +388,29 @@ export default function BroadcastHistoryPanel({
                 return (
                   <tr
                     key={broadcast.id}
-                    className="border-t border-gray-200 hover:bg-gray-10/60"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openDetail(broadcast)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        openDetail(broadcast);
+                      }
+                    }}
+                    className="cursor-pointer border-t border-gray-200 transition-colors hover:bg-stone-50/80"
                   >
                     <td className="px-3 py-2">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(broadcast.id)}
-                        className="cursor-pointer text-left"
-                      >
-                        <p className="font-medium text-defualt-text">
-                          {broadcast.name}
-                          {broadcast.dry_run ? (
-                            <span className="ml-2 text-xs font-normal text-gray-100">
-                              ทดสอบส่ง
-                            </span>
-                          ) : null}
-                        </p>
-                        <p className="mt-0.5 text-xs text-gray-100">
-                          {messageTitleFromBroadcast(broadcast)}
-                        </p>
-                      </button>
+                      <p className="font-medium text-defualt-text">
+                        {broadcast.name}
+                        {broadcast.dry_run ? (
+                          <span className="ml-2 text-xs font-normal text-gray-100">
+                            ทดสอบส่ง
+                          </span>
+                        ) : null}
+                      </p>
+                      <p className="mt-0.5 text-xs text-gray-100">
+                        {messageTitleFromBroadcast(broadcast)}
+                      </p>
                     </td>
                     <td className="px-3 py-2 text-gray-100">
                       <p>
@@ -429,46 +437,6 @@ export default function BroadcastHistoryPanel({
                       >
                         {broadcastStateLabel(broadcast.state)}
                       </span>
-                    </td>
-                    <td className="px-3 py-2">
-                      {scheduled ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openReschedule(broadcast)}
-                            className="cursor-pointer rounded-4xl border border-gray-200 px-2.5 py-1 text-xs font-medium text-defualt-text hover:bg-gray-10"
-                          >
-                            แก้เวลา
-                          </button>
-                          {onCopySchedule ? (
-                            <button
-                              type="button"
-                              onClick={() => onCopySchedule(broadcast)}
-                              className="cursor-pointer rounded-4xl border border-brown-100 px-2.5 py-1 text-xs font-medium text-brown-100 hover:bg-brown-yellow-5"
-                            >
-                              คัดลอกตั้งเวลาใหม่
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            disabled={rowBusyId === broadcast.id}
-                            onClick={() => void handleCancelScheduled(broadcast)}
-                            className="cursor-pointer rounded-4xl border border-red-200 px-2.5 py-1 text-xs font-medium text-red-100 hover:bg-red-50 disabled:opacity-60"
-                          >
-                            {rowBusyId === broadcast.id
-                              ? "กำลังยกเลิก..."
-                              : "ยกเลิก"}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedId(broadcast.id)}
-                          className="cursor-pointer text-xs font-medium text-brown-100 hover:underline"
-                        >
-                          ดูรายละเอียด
-                        </button>
-                      )}
                     </td>
                   </tr>
                 );
@@ -508,7 +476,7 @@ export default function BroadcastHistoryPanel({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-5 shadow-lg">
             <h3 className="text-base font-semibold text-defualt-text">
-              แก้เวลาส่ง
+              เลื่อนเวลาส่ง
             </h3>
             <p className="mt-1 text-xs text-gray-100">
               เวลาไทย Asia/Bangkok (UTC+7)
@@ -543,6 +511,17 @@ export default function BroadcastHistoryPanel({
       <BroadcastDetailModal
         broadcastId={selectedId}
         onClose={() => setSelectedId(null)}
+        onReschedule={openReschedule}
+        onCancelScheduled={handleCancelScheduled}
+        onCopySchedule={
+          onCopySchedule
+            ? (broadcast) => {
+                setSelectedId(null);
+                onCopySchedule(broadcast);
+              }
+            : undefined
+        }
+        actionBusy={rowBusyId !== null && rowBusyId === selectedId}
       />
     </div>
   );

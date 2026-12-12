@@ -7,6 +7,7 @@ import {
   broadcastStateLabel,
   formatCouponRewardLabel,
   formatPointsRewardLabel,
+  isScheduledBroadcast,
 } from "@/components/broadcasts/broadcastShared";
 import { getBroadcast } from "@/services/broadcasts/broadcasts";
 import type {
@@ -23,11 +24,19 @@ const PAGE_SIZE = 50;
 type BroadcastDetailModalProps = {
   broadcastId: number | null;
   onClose: () => void;
+  onReschedule?: (broadcast: PortalBroadcast) => void;
+  onCancelScheduled?: (broadcast: PortalBroadcast) => void | Promise<void>;
+  onCopySchedule?: (broadcast: PortalBroadcast) => void;
+  actionBusy?: boolean;
 };
 
 export default function BroadcastDetailModal({
   broadcastId,
   onClose,
+  onReschedule,
+  onCancelScheduled,
+  onCopySchedule,
+  actionBusy = false,
 }: BroadcastDetailModalProps) {
   const [isMounted, setIsMounted] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
@@ -129,6 +138,12 @@ export default function BroadcastDetailModal({
   const recipientsTotal = broadcast?.recipients_total ?? 0;
   const canPrev = offset > 0;
   const canNext = offset + PAGE_SIZE < recipientsTotal;
+  const scheduled = broadcast ? isScheduledBroadcast(broadcast) : false;
+  const showScheduledActions =
+    scheduled &&
+    (onReschedule != null ||
+      onCancelScheduled != null ||
+      onCopySchedule != null);
 
   return (
     <div
@@ -177,13 +192,58 @@ export default function BroadcastDetailModal({
               </div>
             ) : null}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded-4xl bg-gray-10 px-3 py-1.5 text-sm text-gray-100 hover:bg-gray-10/80"
-          >
-            ปิด
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {showScheduledActions && broadcast ? (
+              <>
+                {onReschedule ? (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onReschedule(broadcast);
+                    }}
+                    className="cursor-pointer rounded-4xl border border-gray-200 px-3 py-1.5 text-sm font-medium text-defualt-text hover:bg-gray-10 disabled:opacity-60"
+                  >
+                    เลื่อนเวลา
+                  </button>
+                ) : null}
+                {onCopySchedule ? (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onCopySchedule(broadcast);
+                    }}
+                    className="cursor-pointer rounded-4xl border border-brown-100 px-3 py-1.5 text-sm font-medium text-brown-100 hover:bg-brown-yellow-5 disabled:opacity-60"
+                  >
+                    คัดลอกตั้งเวลาใหม่
+                  </button>
+                ) : null}
+                {onCancelScheduled ? (
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void onCancelScheduled(broadcast);
+                    }}
+                    className="cursor-pointer rounded-4xl border border-red-200 px-3 py-1.5 text-sm font-medium text-red-100 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    {actionBusy ? "กำลังยกเลิก..." : "ยกเลิก"}
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+            <button
+              type="button"
+              onClick={onClose}
+              className="cursor-pointer rounded-4xl bg-gray-10 px-3 py-1.5 text-sm text-gray-100 hover:bg-gray-10/80"
+            >
+              ปิด
+            </button>
+          </div>
         </div>
 
         {loading && !broadcast ? (
