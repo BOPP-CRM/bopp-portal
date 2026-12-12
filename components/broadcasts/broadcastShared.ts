@@ -11,10 +11,13 @@ import type {
   PortalBroadcast,
 } from "@/services/broadcasts/types";
 import {
+  getDefaultScheduledLocalTime,
   getThaiDatetimeLocalValue,
   toBangkokIsoDateTime,
   toDatetimeLocalValue,
 } from "@/utils/datetime";
+
+export { MAX_SCHEDULED_TIMES } from "@/utils/datetime";
 
 export const ACCENT_PRESETS = [
   "#E85D04",
@@ -794,7 +797,7 @@ export function composerStateFromBroadcast(
     sendLine: broadcast.send_line !== false,
     filters: filtersFormFromSummary(broadcast.filters),
     scheduleMode: "later",
-    scheduledLocalTimes: [],
+    scheduledLocalTimes: [getDefaultScheduledLocalTime()],
     ...rewardFields,
   };
 }
@@ -1043,12 +1046,18 @@ export function getMessageStepIssues(state: BroadcastComposerState): string[] {
 
 /**
  * Step 3 (ส่งตอนไหน): "now" is always valid; "later" needs ≥1 valid future time.
+ * Also flags empty rows, invalid formats, and duplicate times.
  */
 export function getScheduleStepIssues(state: BroadcastComposerState): string[] {
   if (state.scheduleMode !== "later") return [];
 
   if (state.scheduledLocalTimes.length === 0) {
     return ["กรุณาเพิ่มเวลารอบส่งล่วงหน้าอย่างน้อย 1 รอบ"];
+  }
+
+  const hasEmpty = state.scheduledLocalTimes.some((value) => !value.trim());
+  if (hasEmpty) {
+    return ["กรุณาเลือกวันที่และเวลาให้ครบทุกรอบส่ง"];
   }
 
   const invalidFormat = state.scheduledLocalTimes.some(
@@ -1058,6 +1067,14 @@ export function getScheduleStepIssues(state: BroadcastComposerState): string[] {
     return ["รูปแบบวันเวลาส่งล่วงหน้าไม่ถูกต้อง"];
   }
 
+  const seen = new Set<string>();
+  for (const value of state.scheduledLocalTimes) {
+    if (seen.has(value)) {
+      return ["มีรอบส่งที่เวลาซ้ำกัน กรุณาเลือกเวลาที่ไม่ซ้ำ"];
+    }
+    seen.add(value);
+  }
+
   const nowLocal = getThaiDatetimeLocalValue();
   const hasFuture = state.scheduledLocalTimes.some((value) => value > nowLocal);
   if (!hasFuture) {
@@ -1065,6 +1082,31 @@ export function getScheduleStepIssues(state: BroadcastComposerState): string[] {
   }
 
   return [];
+}
+
+/** Per-row schedule warnings for inline UI (past / duplicate). */
+export function getScheduledTimeRowIssue(
+  value: string,
+  allValues: string[],
+  index: number,
+): string | null {
+  if (!value.trim()) {
+    return "กรุณาเลือกวันที่และเวลา";
+  }
+  if (!toBangkokIsoDateTime(value)) {
+    return "รูปแบบวันเวลาไม่ถูกต้อง";
+  }
+  const nowLocal = getThaiDatetimeLocalValue();
+  if (value <= nowLocal) {
+    return "เวลานี้อยู่ในอดีตแล้ว";
+  }
+  const duplicateIndex = allValues.findIndex(
+    (item, itemIndex) => itemIndex !== index && item === value,
+  );
+  if (duplicateIndex >= 0) {
+    return `เวลาซ้ำกับรอบที่ ${duplicateIndex + 1}`;
+  }
+  return null;
 }
 
 export function getStepIssues(
