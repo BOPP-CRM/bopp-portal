@@ -64,7 +64,10 @@ export default function SendBroadcastModal({
 
   return (
     <>
-      <span className="inline-flex" title={!hasLineUserId ? "สมาชิกนี้ยังไม่มี LINE User ID" : undefined}>
+      <span
+        className="inline-flex"
+        title={!hasLineUserId ? "สมาชิกนี้ยังไม่ได้เชื่อมต่อ LINE" : undefined}
+      >
         <button
           type="button"
           disabled={!hasLineUserId}
@@ -137,9 +140,11 @@ export default function SendBroadcastModal({
                       <p className="text-sm text-gray-100">
                         {user.tier.name} ({user.tier.code})
                       </p>
-                      <p className="truncate text-xs text-gray-100">
-                        LINE User ID: {user.line_user_id}
-                      </p>
+                      {user.line_user_id ? (
+                        <p className="truncate text-xs text-gray-100">
+                          เชื่อมต่อ LINE แล้ว
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 }

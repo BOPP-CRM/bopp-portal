@@ -188,7 +188,7 @@ export default function HeroImageUploader({
         </button>
       ) : (
         <p className="mt-1.5 text-xs text-gray-100">
-          ไม่บังคับ — ถ้าไม่มีรูป ข้อความจะส่งเป็น Flex card แบบไม่มีภาพ
+          ไม่บังคับ — ถ้าไม่มีรูป ข้อความจะส่งแบบไม่มีภาพ
         </p>
       )}
 

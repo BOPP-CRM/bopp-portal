@@ -217,9 +217,10 @@ export type BroadcastFiltersForm = {
   pointsMax: string;
 };
 
-export function createDefaultBubble(partnerName?: string): BroadcastBubble {
+export function createDefaultBubble(_partnerName?: string): BroadcastBubble {
   return {
-    header_text: partnerName?.trim() || "BOPP",
+    // Keep header empty by default — no partner-name / brand prefill.
+    header_text: "",
     accent_color: "#E85D04",
     hero_image_url: "",
     title: "",

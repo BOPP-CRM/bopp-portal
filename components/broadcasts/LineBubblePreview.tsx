@@ -21,7 +21,8 @@ export default function LineBubblePreview({
   partnerName,
 }: LineBubblePreviewProps) {
   const accent = bubble.accent_color?.trim() || "#E85D04";
-  const header = bubble.header_text?.trim() || partnerName || "Broadcast";
+  // Empty header omits the colored bar entirely — no partner-name fallback.
+  const header = bubble.header_text?.trim() || "";
   const title = bubble.title?.trim() || "";
   const body = bubble.body?.trim() || "";
   const ctaLabel = bubble.cta_label?.trim() || "";

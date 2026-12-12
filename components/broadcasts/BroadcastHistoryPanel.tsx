@@ -219,7 +219,7 @@ export default function BroadcastHistoryPanel({
                     {broadcast.name}
                     {broadcast.dry_run ? (
                       <span className="ml-2 text-xs font-normal text-gray-100">
-                        Dry run
+                        ทดสอบส่ง
                       </span>
                     ) : null}
                   </td>
@@ -234,7 +234,7 @@ export default function BroadcastHistoryPanel({
                   </td>
                   <td className="px-3 py-2 text-gray-100">
                     {formatNumber(broadcast.line_sent)} /{" "}
-                    {formatNumber(broadcast.line_failed)} failed
+                    {formatNumber(broadcast.line_failed)} ไม่สำเร็จ
                   </td>
                   <td className="px-3 py-2">
                     <span

@@ -35,6 +35,7 @@ import { getCurrencies } from "@/services/currencies/currencies";
 import type { PortalCurrency } from "@/services/currencies/types";
 import { getTiers } from "@/services/tiers/tiers";
 import type { PortalTier } from "@/services/tiers/types";
+import { formatDateTimeDisplay } from "@/utils/datetime";
 import { handleError } from "@/utils/errors";
 import { formatNumber } from "@/utils/format";
 
@@ -86,7 +87,7 @@ function friendlyBroadcastError(
     if (canBroadcast) {
       return "ส่งไม่สำเร็จ กรุณาลองใหม่อีกครั้ง";
     }
-    return "ยังไม่ได้เชื่อมต่อ LINE Messaging API กรุณาตั้งค่า Channel Access Token ก่อน";
+    return "ยังไม่ได้เชื่อมต่อ LINE กรุณาไปที่การเชื่อมต่อเพื่อตั้งค่าก่อน";
   }
   return appError.message;
 }
@@ -245,9 +246,8 @@ export default function BroadcastComposer({
     const baseBubble = {
       ...createDefaultBubble(partnerName),
       ...template.bubble,
-      header_text:
-        template.bubble.header_text ??
-        (partnerName?.trim() || createDefaultBubble(partnerName).header_text),
+      // Never prefill header from partner name; templates may set it explicitly.
+      header_text: template.bubble.header_text?.trim() || "",
     };
     const withCta = applyRewardCta(
       template.rewardMode,
@@ -386,13 +386,13 @@ export default function BroadcastComposer({
     const reward = buildRewardPayload(state);
     const rewardNotice =
       reward?.type === "coupon"
-        ? `จะแจก Coupon ให้เฉพาะ ${formatNumber(latestPreview.count)} สมาชิกที่ match`
+        ? `จะแจก Coupon ให้เฉพาะ ${formatNumber(latestPreview.count)} สมาชิกที่ตรงเงื่อนไข`
         : reward?.type === "points"
-          ? `จะแจก Point ให้เฉพาะ ${formatNumber(latestPreview.count)} สมาชิกที่ match`
+          ? `จะแจก Point ให้เฉพาะ ${formatNumber(latestPreview.count)} สมาชิกที่ตรงเงื่อนไข`
           : "ไม่มีการแจกของรางวัล";
 
     const result = await dialog.fire({
-      title: state.dryRun ? "ยืนยัน Dry run?" : "ยืนยันส่ง Broadcast?",
+      title: state.dryRun ? "ยืนยันทดสอบส่ง?" : "ยืนยันส่ง Broadcast?",
       description: (
         <div className="space-y-2 text-left text-sm text-gray-100">
           <p>
@@ -407,12 +407,12 @@ export default function BroadcastComposer({
           <p>{rewardNotice}</p>
           {state.dryRun ? (
             <p className="text-brown-100">
-              Dry run: จะไม่ส่ง LINE และไม่มอบของรางวัลจริง
+              โหมดทดสอบ: จะไม่ส่ง LINE และไม่มอบของรางวัลจริง
             </p>
           ) : null}
         </div>
       ),
-      confirmText: state.dryRun ? "รัน Dry run" : "ส่งเลย",
+      confirmText: state.dryRun ? "ทดสอบส่ง" : "ส่งเลย",
       cancelText: "ยกเลิก",
       confirmVariant: "primary",
     });
@@ -465,7 +465,7 @@ export default function BroadcastComposer({
           onChange={(event) => patchState({ dryRun: event.target.checked })}
           className="accent-brown-100"
         />
-        Dry run (ทดสอบโดยไม่ส่งจริง)
+        ทดสอบส่ง (ไม่ส่งจริง)
       </label>
     </div>
   );
@@ -497,7 +497,6 @@ export default function BroadcastComposer({
             }}
             tiers={tiers}
             currencies={currencies}
-            lastActiveDefinition={preview?.last_active_definition}
             lockedMemberIds={memberIds}
           />
         </div>
@@ -531,20 +530,21 @@ export default function BroadcastComposer({
                 : "border border-red-200 bg-red-50 text-red-100"
             }`}
           >
-            Coupon pool: เหลือ {formatNumber(preview.coupon_pool.available)} โค้ด
+            Coupon เหลือ {formatNumber(preview.coupon_pool.available)} โค้ด
             {preview.coupon_pool.sufficient
-              ? " · พอสำหรับสมาชิกที่ match"
+              ? " · พอสำหรับสมาชิกที่ตรงเงื่อนไข"
               : ` · ไม่พอสำหรับ ${formatNumber(preview.count)} คน`}
           </div>
         ) : null}
         {preview && preview.sample.length > 0 ? (
-          <div className="mt-4 overflow-hidden rounded-xl border border-gray-200">
+          <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200">
             <table className="min-w-full text-left text-sm">
               <thead className="bg-gray-10 text-gray-100">
                 <tr>
                   <th className="px-3 py-2 font-medium">ชื่อ</th>
                   <th className="px-3 py-2 font-medium">Tier</th>
                   <th className="px-3 py-2 font-medium">เบอร์</th>
+                  <th className="px-3 py-2 font-medium">ใช้งานล่าสุด</th>
                 </tr>
               </thead>
               <tbody>
@@ -558,6 +558,11 @@ export default function BroadcastComposer({
                     </td>
                     <td className="px-3 py-2 text-gray-100">
                       {sample.phone_masked || "-"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-gray-100">
+                      {formatDateTimeDisplay(
+                        sample.last_active ?? sample.last_active_at,
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -680,7 +685,7 @@ export default function BroadcastComposer({
             partnerName={partnerName}
           />
           <p className="mt-3 text-xs text-gray-100">
-            Preview ตรงกับ LINE Flex ที่ backend ส่ง — ไม่มีรูปจะไม่แสดงบล็อกรูป
+            ตัวอย่างข้อความจริงที่จะส่งใน LINE
           </p>
         </aside>
       </div>

@@ -66,6 +66,10 @@ export type BroadcastPreviewSample = {
   tier_id?: number | false;
   phone_masked?: string | false;
   line_user_id?: string | false;
+  /** ISO-8601 datetime, or null when unknown. */
+  last_active?: string | null;
+  /** Alternate key some payloads may use for last activity. */
+  last_active_at?: string | null;
 };
 
 export type BroadcastCouponPool = {
