@@ -246,9 +246,8 @@ export default function BroadcastComposer({
     const baseBubble = {
       ...createDefaultBubble(partnerName),
       ...template.bubble,
-      header_text:
-        template.bubble.header_text ??
-        (partnerName?.trim() || createDefaultBubble(partnerName).header_text),
+      // Never prefill header from partner name; templates may set it explicitly.
+      header_text: template.bubble.header_text?.trim() || "",
     };
     const withCta = applyRewardCta(
       template.rewardMode,
@@ -686,7 +685,7 @@ export default function BroadcastComposer({
             partnerName={partnerName}
           />
           <p className="mt-3 text-xs text-gray-100">
-            Preview ตรงกับข้อความที่จะส่งบน LINE — ถ้าไม่มีรูปจะไม่แสดงบล็อกรูป
+            ตัวอย่างข้อความจริงที่จะส่งใน LINE
           </p>
         </aside>
       </div>

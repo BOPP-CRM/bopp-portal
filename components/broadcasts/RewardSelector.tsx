@@ -84,7 +84,7 @@ export default function RewardSelector({
         </div>
         <p className="mt-2 text-xs text-gray-100">
           Coupon และ Point เลือกได้อย่างใดอย่างหนึ่งเท่านั้น
-          และจะมอบให้เฉพาะสมาชิกที่ตรงเงื่อนไขของ Broadcast นี้
+          และจะมอบให้เฉพาะสมาชิกที่อยู่ในกลุ่มเป้าหมายของ Broadcast นี้
         </p>
       </div>
 
