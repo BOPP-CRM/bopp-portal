@@ -1,7 +1,7 @@
 "use client";
 
 import type { BroadcastBubble } from "@/services/broadcasts/types";
-import type { RewardMode } from "./broadcastShared";
+import { stripRewardDecorations, type RewardMode } from "./broadcastShared";
 
 type LineBubblePreviewProps = {
   bubble: BroadcastBubble;
@@ -29,7 +29,8 @@ export default function LineBubblePreview({
   const ctaUrl = bubble.cta_url?.trim() || "";
   const showCta = Boolean(ctaLabel && ctaUrl);
   const hero = bubble.hero_image_url?.trim() || "";
-  const showReward = rewardMode !== "none" && Boolean(rewardLabel);
+  const cleanRewardLabel = stripRewardDecorations(rewardLabel);
+  const showReward = rewardMode !== "none" && Boolean(cleanRewardLabel);
 
   return (
     <div className="mx-auto w-full max-w-[320px] overflow-hidden rounded-2xl border border-gray-200 bg-[#6B7C8F] shadow-sm">
@@ -98,7 +99,7 @@ export default function LineBubblePreview({
                         color: accent,
                       }}
                     >
-                      {rewardLabel}
+                      {cleanRewardLabel}
                     </div>
                   ) : null}
 

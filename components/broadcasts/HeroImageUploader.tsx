@@ -186,11 +186,11 @@ export default function HeroImageUploader({
         >
           ใช้รูปจาก Coupon ที่เลือก
         </button>
-      ) : (
-        <p className="mt-1.5 text-xs text-gray-100">
-          ไม่บังคับ — ถ้าไม่มีรูป ข้อความจะส่งแบบไม่มีภาพ
-        </p>
-      )}
+      ) : null}
+
+      <p className="mt-1.5 text-xs text-gray-100">
+        ไม่บังคับ — ถ้าไม่มีรูป ข้อความจะส่งเป็น Flex card แบบไม่มีภาพ
+      </p>
 
       {error ? <p className="mt-2 text-sm text-red-100">{error}</p> : null}
     </div>

@@ -5,6 +5,8 @@ import LineBubblePreview from "@/components/broadcasts/LineBubblePreview";
 import {
   broadcastStateClassName,
   broadcastStateLabel,
+  formatCouponRewardLabel,
+  formatPointsRewardLabel,
 } from "@/components/broadcasts/broadcastShared";
 import { getBroadcast } from "@/services/broadcasts/broadcasts";
 import type {
@@ -108,9 +110,20 @@ export default function BroadcastDetailModal({
   const rewardMode = reward?.type ?? "none";
   const rewardLabel =
     reward?.type === "coupon"
-      ? `Coupon: ${reward.coupon.name}`
+      ? formatCouponRewardLabel(
+          reward.coupon.name,
+          reward.coupon.value,
+          typeof reward.coupon.currency === "string"
+            ? reward.coupon.currency
+            : null,
+        )
       : reward?.type === "points"
-        ? `+${reward.points.value} ${reward.points.currency || "Point"}`
+        ? formatPointsRewardLabel(
+            reward.points.value,
+            typeof reward.points.currency === "string"
+              ? reward.points.currency
+              : "Points",
+          )
         : null;
 
   const recipientsTotal = broadcast?.recipients_total ?? 0;
