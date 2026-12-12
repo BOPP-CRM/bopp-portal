@@ -222,7 +222,7 @@ export function createDefaultBubble(_partnerName?: string): BroadcastBubble {
     // Keep header empty by default — no partner-name / brand prefill.
     header_text: "",
     accent_color: "#E85D04",
-    hero_image_url: "",
+    // Hero is optional — leave unset until the admin uploads one.
     title: "",
     body: "",
     cta_label: "เปิดเลย",
@@ -353,16 +353,63 @@ export function buildRewardPayload(
 
 export function buildBubblePayload(bubble: BroadcastBubble): BroadcastBubble {
   const title = bubble.title?.trim() || "";
-  return {
+  const heroImageUrl = bubble.hero_image_url?.trim() || "";
+  const payload: BroadcastBubble = {
     header_text: bubble.header_text?.trim() || undefined,
     accent_color: bubble.accent_color?.trim() || undefined,
-    hero_image_url: bubble.hero_image_url?.trim() || undefined,
     title: title || undefined,
     body: bubble.body?.trim() || undefined,
     cta_label: bubble.cta_label?.trim() || undefined,
     cta_url: bubble.cta_url?.trim() || undefined,
     alt_text: bubble.alt_text?.trim() || title || undefined,
   };
+  // Omit hero_image_url entirely when empty so bopp-odoo does not validate "".
+  if (heroImageUrl) {
+    payload.hero_image_url = heroImageUrl;
+  }
+  return payload;
+}
+
+/** True when a non-empty hero URL is present and does not start with https://. */
+export function isInvalidHeroImageUrl(value?: string | null): boolean {
+  const trimmed = value?.trim() || "";
+  return Boolean(trimmed) && !trimmed.startsWith("https://");
+}
+
+/**
+ * Strip decorative reward emojis so Live Preview matches real LINE Flex text
+ * (bopp-odoo build_reward_highlight no longer prefixes 🎁 / ✨).
+ */
+export function stripRewardDecorations(label?: string | null): string {
+  if (!label) return "";
+  return label.replace(/^[🎁✨]\s*/u, "").trim();
+}
+
+/** Match bopp-odoo build_reward_highlight coupon line (no emoji). */
+export function formatCouponRewardLabel(
+  name: string,
+  value?: number | null,
+  currencyName?: string | null,
+): string {
+  const trimmedName = name.trim();
+  if (!trimmedName) return "";
+  if (value && value > 0) {
+    const currency = currencyName?.trim() || "";
+    const suffix = currency ? ` (${value} ${currency})` : ` (${value})`;
+    return `${trimmedName}${suffix}`;
+  }
+  return trimmedName;
+}
+
+/** Match bopp-odoo build_reward_highlight points line (no emoji). */
+export function formatPointsRewardLabel(
+  value: string | number,
+  currencyName?: string | null,
+): string {
+  const amount = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(amount) || amount <= 0) return "";
+  const currency = currencyName?.trim() || "Points";
+  return `+${amount} ${currency}`;
 }
 
 export function broadcastStateLabel(state: BroadcastState | string): string {

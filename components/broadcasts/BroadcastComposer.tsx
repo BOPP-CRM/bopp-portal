@@ -12,6 +12,9 @@ import {
   buildRewardPayload,
   createDefaultComposerState,
   createDefaultBubble,
+  formatCouponRewardLabel,
+  formatPointsRewardLabel,
+  isInvalidHeroImageUrl,
   partnerCanBroadcast,
   pickDefaultRewardCta,
   type BroadcastComposerState,
@@ -171,13 +174,17 @@ export default function BroadcastComposer({
 
   const rewardLabel = useMemo(() => {
     if (state.rewardMode === "coupon" && selectedCoupon) {
-      return `Coupon: ${selectedCoupon.name}`;
+      return formatCouponRewardLabel(
+        selectedCoupon.name,
+        selectedCoupon.value,
+        selectedCoupon.currency_name,
+      );
     }
     if (state.rewardMode === "points" && state.pointValue) {
       const currency =
         currencies.find((item) => item.id === state.pointCurrencyId)?.name ??
-        "Point";
-      return `+${state.pointValue} ${currency}`;
+        "Points";
+      return formatPointsRewardLabel(state.pointValue, currency);
     }
     return null;
   }, [
@@ -307,17 +314,13 @@ export default function BroadcastComposer({
     if (!state.name.trim()) return "กรุณาระบุชื่อ Broadcast";
     if (state.messageType === "bubble") {
       if (!state.bubble.title?.trim()) return "กรุณาระบุ Title ของ Bubble";
-      if (
-        state.bubble.cta_url?.trim() &&
-        !state.bubble.cta_url.startsWith("https://")
-      ) {
+      const ctaUrl = state.bubble.cta_url?.trim() || "";
+      if (ctaUrl && !ctaUrl.startsWith("https://")) {
         return "CTA URL ต้องขึ้นต้นด้วย https://";
       }
-      if (
-        state.bubble.hero_image_url?.trim() &&
-        !state.bubble.hero_image_url.startsWith("https://")
-      ) {
-        return "Hero image URL ต้องขึ้นต้นด้วย https://";
+      // Hero is optional — only validate https when a non-empty URL is present.
+      if (isInvalidHeroImageUrl(state.bubble.hero_image_url)) {
+        return "รูป Hero ต้องเป็น URL แบบ https";
       }
       if (state.bubble.cta_label?.trim() && !state.bubble.cta_url?.trim()) {
         return "กรุณาระบุ CTA URL เมื่อมีข้อความปุ่มกด หรือเลือกของรางวัลเพื่อใช้ลิงก์อัตโนมัติ";
@@ -639,9 +642,14 @@ export default function BroadcastComposer({
               patchState({ bubble });
               setActiveTemplateId(null);
             }}
-            couponImageHint={
-              state.rewardMode === "coupon" ? selectedCoupon?.image_url : null
-            }
+            couponImageHint={(() => {
+              if (state.rewardMode !== "coupon") return null;
+              const imageUrl =
+                typeof selectedCoupon?.image_url === "string"
+                  ? selectedCoupon.image_url.trim()
+                  : "";
+              return imageUrl.startsWith("https://") ? imageUrl : null;
+            })()}
             rewardMode={state.rewardMode}
             ctaAutoLinked={ctaAutoLinked}
             onCtaManualEdit={() => setCtaManual(true)}
