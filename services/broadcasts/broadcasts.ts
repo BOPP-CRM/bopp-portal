@@ -7,6 +7,7 @@ import type {
   BroadcastListResponse,
   BroadcastPreviewRequest,
   BroadcastPreviewResponse,
+  BroadcastUploadImageResponse,
   CreateBroadcastRequest,
   PortalBroadcast,
 } from "./types";
@@ -81,6 +82,16 @@ export const cancelBroadcast = async (id: number) => {
     mutationConfig,
   );
   return res.data.broadcast;
+};
+
+/** Upload a hero image for Broadcast Flex bubbles. Accepts a data-URI or raw base64. */
+export const uploadBroadcastImage = async (imageBase64: string) => {
+  const res = await apiClient.client.post<BroadcastUploadImageResponse>(
+    "/portal/broadcasts/upload-image",
+    { image_base64: imageBase64 },
+    mutationConfig,
+  );
+  return res.data.url;
 };
 
 export type { PortalBroadcast };

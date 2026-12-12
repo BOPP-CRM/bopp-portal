@@ -80,12 +80,30 @@ export type BroadcastPreviewRequest = {
   reward?: BroadcastReward;
 };
 
+export type DefaultRewardCta = {
+  cta_label: string;
+  cta_url: string;
+  reward_type?: "coupon" | "points" | string;
+};
+
+export type DefaultRewardCtaMap = {
+  coupon?: DefaultRewardCta | false | null;
+  points?: DefaultRewardCta | false | null;
+};
+
 export type BroadcastPreviewResponse = {
   count: number;
   sample: BroadcastPreviewSample[];
   coupon_pool: BroadcastCouponPool | null;
   last_active_definition?: string;
   can_broadcast?: boolean;
+  default_cta?: DefaultRewardCta | false | null;
+  default_reward_cta?: DefaultRewardCtaMap;
+  bubble?: BroadcastBubble | false | null;
+};
+
+export type BroadcastUploadImageResponse = {
+  url: string;
 };
 
 export type CreateBroadcastRequest = {

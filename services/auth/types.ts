@@ -8,15 +8,29 @@ export type PortalMeUser = {
   role: PortalRole;
 };
 
+export type DefaultRewardCta = {
+  cta_label: string;
+  cta_url: string;
+  reward_type?: "coupon" | "points" | string;
+};
+
+export type DefaultRewardCtaMap = {
+  coupon?: DefaultRewardCta | false | null;
+  points?: DefaultRewardCta | false | null;
+};
+
 export type PortalMePartner = {
   name: string;
   slug: string;
   logo_url: string | null;
   manual_receipt_require_image?: boolean;
   warranty_enabled?: boolean;
+  /** Source of truth for Broadcast readiness (token present). Never gate on line_messaging_enabled. */
   can_broadcast?: boolean;
   has_line_channel_access_token?: boolean;
+  /** Informational only — do NOT use to block Broadcast UI or sends. */
   line_messaging_enabled?: boolean;
+  default_reward_cta?: DefaultRewardCtaMap;
 };
 
 export type PortalMeResponse = {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import BroadcastComposer from "@/components/broadcasts/BroadcastComposer";
+import { partnerCanBroadcast } from "@/components/broadcasts/broadcastShared";
 import MemberAvatar from "@/components/members/MemberAvatar";
 import { useApp } from "@/providers/app-provider";
 import type { PortalUser } from "@/services/members/types";
@@ -22,7 +23,8 @@ export default function SendBroadcastModal({
   const [isMounted, setIsMounted] = useState(false);
   const [isClosing, setIsClosing] = useState(false);
 
-  const canBroadcast = Boolean(me?.partner.can_broadcast);
+  // Token-based readiness only — never gate on line_messaging_enabled.
+  const canBroadcast = partnerCanBroadcast(me?.partner);
   const hasLineUserId = Boolean(user.line_user_id?.trim());
 
   useEffect(() => {
@@ -87,14 +89,14 @@ export default function SendBroadcastModal({
             role="dialog"
             aria-modal="true"
             aria-labelledby="send-broadcast-title"
-            className={`max-h-[92vh] w-full max-w-5xl overflow-y-auto rounded-4xl bg-white p-5 shadow-[0_4px_10px_0_rgba(0,0,0,0.1)] md:p-6 ${
+            className={`flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-4xl bg-white shadow-[0_4px_10px_0_rgba(0,0,0,0.1)] ${
               isClosing
                 ? "opacity-0 scale-95 translate-y-2 transition-all duration-250 ease-in"
                 : "animate-dialog-pop-in"
             }`}
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="mb-5 flex items-start justify-between gap-3">
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-gray-200 px-5 py-4 md:px-6">
               <div>
                 <h2
                   id="send-broadcast-title"
@@ -115,36 +117,38 @@ export default function SendBroadcastModal({
               </button>
             </div>
 
-            <BroadcastComposer
-              partnerName={me?.partner.name}
-              memberIds={[user.id]}
-              compact
-              submitLabel="ส่ง Broadcast รายคน"
-              memberSummary={
-                <div className="flex items-center gap-3 rounded-2xl border border-gray-200 bg-gray-10 px-4 py-3">
-                  <MemberAvatar
-                    name={user.display_name}
-                    pictureUrl={user.picture_url}
-                    size="md"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold text-defualt-text">
-                      {user.display_name}
-                    </p>
-                    <p className="text-sm text-gray-100">
-                      {user.tier.name} ({user.tier.code})
-                    </p>
-                    <p className="truncate text-xs text-gray-100">
-                      LINE User ID: {user.line_user_id}
-                    </p>
+            <div className="overflow-y-auto px-5 py-5 md:px-6">
+              <BroadcastComposer
+                partnerName={me?.partner.name}
+                memberIds={[user.id]}
+                compact
+                submitLabel="ส่ง Broadcast รายคน"
+                memberSummary={
+                  <div className="flex items-center gap-3 rounded-2xl border border-gray-200 bg-gray-10 px-4 py-3">
+                    <MemberAvatar
+                      name={user.display_name}
+                      pictureUrl={user.picture_url}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-defualt-text">
+                        {user.display_name}
+                      </p>
+                      <p className="text-sm text-gray-100">
+                        {user.tier.name} ({user.tier.code})
+                      </p>
+                      <p className="truncate text-xs text-gray-100">
+                        LINE User ID: {user.line_user_id}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              }
-              onSuccess={() => {
-                setIsOpen(false);
-                onSuccess?.();
-              }}
-            />
+                }
+                onSuccess={() => {
+                  setIsOpen(false);
+                  onSuccess?.();
+                }}
+              />
+            </div>
           </div>
         </div>
       ) : null}

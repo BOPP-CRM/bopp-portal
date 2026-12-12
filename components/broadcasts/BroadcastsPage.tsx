@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import BroadcastComposer from "@/components/broadcasts/BroadcastComposer";
 import BroadcastHistoryPanel from "@/components/broadcasts/BroadcastHistoryPanel";
+import { partnerCanBroadcast } from "@/components/broadcasts/broadcastShared";
 import FilterGroup, { FilterBar } from "@/components/util/FilterGroup";
 import { useApp } from "@/providers/app-provider";
 import { Megaphone } from "lucide-react";
@@ -21,7 +22,8 @@ export default function BroadcastsPage() {
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const canBroadcast = Boolean(me?.partner.can_broadcast);
+  // Token-based readiness only — never gate on line_messaging_enabled.
+  const canBroadcast = partnerCanBroadcast(me?.partner);
 
   if (!canBroadcast) {
     return (
