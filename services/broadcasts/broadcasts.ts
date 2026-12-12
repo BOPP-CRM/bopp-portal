@@ -34,6 +34,8 @@ export const createBroadcast = async (payload: CreateBroadcastRequest) => {
 };
 
 export const getBroadcasts = async (params: BroadcastListParams = {}) => {
+  const status =
+    params.status && params.status !== "all" ? params.status : undefined;
   const res = await apiClient.client.get<BroadcastListResponse>(
     "/portal/broadcasts",
     {
@@ -41,7 +43,7 @@ export const getBroadcasts = async (params: BroadcastListParams = {}) => {
         source: params.source,
         limit: params.limit ?? 20,
         offset: params.offset ?? 0,
-        state: params.state,
+        ...(status ? { status } : {}),
       },
     },
   );
@@ -49,6 +51,7 @@ export const getBroadcasts = async (params: BroadcastListParams = {}) => {
     broadcasts: res.data.broadcasts ?? [],
     total: res.data.total ?? 0,
     can_broadcast: res.data.can_broadcast,
+    status_counts: res.data.status_counts,
   };
 };
 
@@ -116,6 +119,7 @@ export type {
   BroadcastDetailParams,
   BroadcastFilters,
   BroadcastListParams,
+  BroadcastListStatus,
   BroadcastMessageType,
   BroadcastPreviewRequest,
   BroadcastPreviewResponse,
@@ -123,6 +127,7 @@ export type {
   BroadcastRecipient,
   BroadcastReward,
   BroadcastState,
+  BroadcastStatusCounts,
   CreateBroadcastRequest,
   PortalBroadcast as Broadcast,
 } from "./types";

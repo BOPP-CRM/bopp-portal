@@ -9,6 +9,7 @@ import LineBubblePreview from "@/components/broadcasts/LineBubblePreview";
 import RewardSelector from "@/components/broadcasts/RewardSelector";
 import {
   BUBBLE_TEMPLATES,
+  birthMonthFullLabel,
   buildApiFilters,
   buildBubblePayload,
   buildFilterSummaryChips,
@@ -19,9 +20,12 @@ import {
   createDefaultFiltersForm,
   formatCouponRewardLabel,
   formatPointsRewardLabel,
+  genderDisplayLabel,
+  getActiveExtraConditions,
   isInvalidHeroImageUrl,
   partnerCanBroadcast,
   pickDefaultRewardCta,
+  verifiedDisplayLabel,
   type BroadcastComposerState,
   type BroadcastWizardStep,
   type BubbleTemplate,
@@ -36,6 +40,7 @@ import {
 } from "@/services/broadcasts/broadcasts";
 import type {
   BroadcastPreviewResponse,
+  BroadcastPreviewSample,
   DefaultRewardCtaMap,
   PortalBroadcast,
 } from "@/services/broadcasts/types";
@@ -46,7 +51,9 @@ import type { PortalCurrency } from "@/services/currencies/types";
 import { getTiers } from "@/services/tiers/tiers";
 import type { PortalTier } from "@/services/tiers/types";
 import {
+  formatDateDisplay,
   formatDateTimeDisplay,
+  formatThaiDayMonth,
   getThaiDatetimeLocalValue,
   toBangkokIsoDateTime,
 } from "@/utils/datetime";
@@ -65,6 +72,57 @@ function isLineNotConnectedError(message: string, errorCode?: string): boolean {
   const haystack = `${errorCode ?? ""} ${message}`.toLowerCase();
   return LINE_NOT_CONNECTED_PATTERNS.some((pattern) =>
     haystack.includes(pattern.toLowerCase()),
+  );
+}
+
+function formatPreviewPointBalance(
+  value: number | null | undefined,
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "-";
+  }
+  return formatNumber(value);
+}
+
+function formatPreviewBirthday(sample: BroadcastPreviewSample): string {
+  const fromBirthday =
+    formatThaiDayMonth(sample.birthday) ||
+    formatThaiDayMonth(sample.birth_date);
+  if (fromBirthday) return fromBirthday;
+
+  const month =
+    typeof sample.birthday_month === "number" && sample.birthday_month > 0
+      ? sample.birthday_month
+      : null;
+  if (month) return birthMonthFullLabel(month);
+  return "-";
+}
+
+function formatPreviewAge(age: number | false | null | undefined): string {
+  if (typeof age !== "number" || !Number.isFinite(age)) return "-";
+  return `${age} ปี`;
+}
+
+function VerifiedBadge({
+  value,
+}: {
+  value: BroadcastPreviewSample["phone_verified"];
+}) {
+  const label = verifiedDisplayLabel(value);
+  if (!label) {
+    return <span className="text-gray-100">-</span>;
+  }
+  const verified = label === "ยืนยันแล้ว";
+  return (
+    <span
+      className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${
+        verified
+          ? "bg-emerald-50 text-emerald-700"
+          : "bg-gray-10 text-gray-100"
+      }`}
+    >
+      {label}
+    </span>
   );
 }
 
@@ -268,6 +326,27 @@ export default function BroadcastComposer({
       }),
     [state.filters, tiers, currencies],
   );
+
+  const activeExtraConditions = useMemo(
+    () => getActiveExtraConditions(state.filters),
+    [state.filters],
+  );
+
+  const pointsColumnTitle = useMemo(() => {
+    const fromFilter = currencies.find(
+      (currency) => currency.id === state.filters.pointsCurrencyId,
+    )?.name;
+    if (fromFilter?.trim()) return fromFilter.trim();
+    const fromSample = preview?.sample.find(
+      (sample) =>
+        typeof sample.points_currency_name === "string" &&
+        sample.points_currency_name.trim(),
+    )?.points_currency_name;
+    if (typeof fromSample === "string" && fromSample.trim()) {
+      return fromSample.trim();
+    }
+    return "แต้มสะสม";
+  }, [currencies, preview?.sample, state.filters.pointsCurrencyId]);
 
   const patchState = (patch: Partial<BroadcastComposerState>) => {
     setState((prev) => ({ ...prev, ...patch }));
@@ -682,24 +761,26 @@ export default function BroadcastComposer({
 
       <nav
         aria-label="ขั้นตอนสร้าง Broadcast"
-        className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm"
+        className="rounded-2xl border border-stone-200 bg-white px-5 py-3 shadow-sm"
       >
-        <ol className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-1">
-          {wizardSteps.map((item, index) => {
+        <ol className="flex w-full flex-wrap items-center gap-y-2 sm:flex-nowrap">
+          {wizardSteps.flatMap((item, index) => {
             const active = item.id === step;
             const completed = index < stepIndex;
-            return (
-              <li key={item.id} className="flex min-w-0 flex-1 items-center gap-2">
+            const nodes = [
+              <li key={item.id} className="shrink-0">
                 <button
                   type="button"
                   onClick={() => {
                     setSubmitError(null);
                     setStep(item.id);
                   }}
-                  className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left transition ${
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-2.5 rounded-full px-3 py-1.5 transition ${
                     active
-                      ? "bg-brown-yellow-5 text-brown-100"
-                      : "text-defualt-text hover:bg-gray-10"
+                      ? "bg-amber-50/70 font-semibold text-stone-900 ring-1 ring-amber-200/70"
+                      : completed
+                        ? "font-medium text-stone-800 hover:bg-stone-50"
+                        : "text-stone-500 hover:text-stone-800"
                   }`}
                 >
                   <span
@@ -708,20 +789,27 @@ export default function BroadcastComposer({
                         ? "bg-brown-100 text-white"
                         : completed
                           ? "bg-emerald-600 text-white"
-                          : "border border-gray-200 bg-white text-gray-100"
+                          : "border border-stone-300 bg-white text-stone-400"
                     }`}
                   >
                     {completed ? <Check className="size-3.5" /> : item.number}
                   </span>
-                  <span className="truncate text-sm font-medium">
-                    {item.number}. {item.label}
-                  </span>
+                  <span className="truncate text-sm">{item.label}</span>
                 </button>
-                {index < wizardSteps.length - 1 ? (
-                  <span className="hidden text-gray-100 sm:inline">→</span>
-                ) : null}
-              </li>
-            );
+              </li>,
+            ];
+            if (index < wizardSteps.length - 1) {
+              nodes.push(
+                <li
+                  key={`${item.id}-connector`}
+                  aria-hidden
+                  className={`mx-3 hidden h-px min-w-6 flex-1 sm:list-item ${
+                    index < stepIndex ? "bg-amber-600/40" : "bg-stone-200"
+                  }`}
+                />,
+              );
+            }
+            return nodes;
           })}
         </ol>
       </nav>
@@ -813,22 +901,65 @@ export default function BroadcastComposer({
               <table className="min-w-full text-left text-sm">
                 <thead className="bg-gray-10 text-gray-100">
                   <tr>
-                    <th className="px-3 py-2 font-medium">ชื่อ</th>
-                    <th className="px-3 py-2 font-medium">Tier</th>
-                    <th className="px-3 py-2 font-medium">เบอร์</th>
-                    <th className="px-3 py-2 font-medium">ใช้งานล่าสุด</th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">
+                      ชื่อ
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">
+                      Tier
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">
+                      เบอร์
+                    </th>
+                    <th className="whitespace-nowrap px-3 py-2 font-medium">
+                      ใช้งานล่าสุด
+                    </th>
+                    {activeExtraConditions.includes("points") ? (
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        {pointsColumnTitle}
+                      </th>
+                    ) : null}
+                    {activeExtraConditions.includes("birthMonth") ? (
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        วันเกิด
+                      </th>
+                    ) : null}
+                    {activeExtraConditions.includes("age") ? (
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        อายุ
+                      </th>
+                    ) : null}
+                    {activeExtraConditions.includes("gender") ? (
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        เพศ
+                      </th>
+                    ) : null}
+                    {activeExtraConditions.includes("signup") ? (
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        วันที่สมัคร
+                      </th>
+                    ) : null}
+                    {activeExtraConditions.includes("phoneVerified") ? (
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        ยืนยันเบอร์
+                      </th>
+                    ) : null}
+                    {activeExtraConditions.includes("emailVerified") ? (
+                      <th className="whitespace-nowrap px-3 py-2 font-medium">
+                        ยืนยันอีเมล
+                      </th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody>
                   {preview.sample.map((sample) => (
                     <tr key={sample.id} className="border-t border-gray-200">
-                      <td className="px-3 py-2 text-defualt-text">
+                      <td className="whitespace-nowrap px-3 py-2 text-defualt-text">
                         {sample.display_name}
                       </td>
-                      <td className="px-3 py-2 text-gray-100">
+                      <td className="whitespace-nowrap px-3 py-2 text-gray-100">
                         {sample.tier || "-"}
                       </td>
-                      <td className="px-3 py-2 text-gray-100">
+                      <td className="whitespace-nowrap px-3 py-2 text-gray-100">
                         {sample.phone_masked || "-"}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 text-gray-100">
@@ -836,6 +967,41 @@ export default function BroadcastComposer({
                           sample.last_active ?? sample.last_active_at,
                         )}
                       </td>
+                      {activeExtraConditions.includes("points") ? (
+                        <td className="whitespace-nowrap px-3 py-2 text-gray-100 tabular-nums">
+                          {formatPreviewPointBalance(sample.point_balance)}
+                        </td>
+                      ) : null}
+                      {activeExtraConditions.includes("birthMonth") ? (
+                        <td className="whitespace-nowrap px-3 py-2 text-gray-100">
+                          {formatPreviewBirthday(sample)}
+                        </td>
+                      ) : null}
+                      {activeExtraConditions.includes("age") ? (
+                        <td className="whitespace-nowrap px-3 py-2 text-gray-100">
+                          {formatPreviewAge(sample.age)}
+                        </td>
+                      ) : null}
+                      {activeExtraConditions.includes("gender") ? (
+                        <td className="whitespace-nowrap px-3 py-2 text-gray-100">
+                          {genderDisplayLabel(sample.gender)}
+                        </td>
+                      ) : null}
+                      {activeExtraConditions.includes("signup") ? (
+                        <td className="whitespace-nowrap px-3 py-2 text-gray-100">
+                          {formatDateDisplay(sample.registered_at)}
+                        </td>
+                      ) : null}
+                      {activeExtraConditions.includes("phoneVerified") ? (
+                        <td className="whitespace-nowrap px-3 py-2">
+                          <VerifiedBadge value={sample.phone_verified} />
+                        </td>
+                      ) : null}
+                      {activeExtraConditions.includes("emailVerified") ? (
+                        <td className="whitespace-nowrap px-3 py-2">
+                          <VerifiedBadge value={sample.email_verified} />
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>

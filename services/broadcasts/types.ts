@@ -63,8 +63,13 @@ export type BroadcastReward = BroadcastCouponReward | BroadcastPointsReward;
 export type BroadcastPreviewSample = {
   id: number;
   display_name: string;
-  gender?: string | false;
-  birth_date?: string | false;
+  gender?: string | false | null;
+  birth_date?: string | false | null;
+  /** ISO date or datetime used for birthday column when birthday_month filter is active. */
+  birthday?: string | false | null;
+  /** 1–12 month number when full birthday is unavailable. */
+  birthday_month?: number | false | null;
+  age?: number | false | null;
   tier?: string | false;
   tier_id?: number | false;
   phone_masked?: string | false;
@@ -73,6 +78,14 @@ export type BroadcastPreviewSample = {
   last_active?: string | null;
   /** Alternate key some payloads may use for last activity. */
   last_active_at?: string | null;
+  /** Point balance for the selected currency filter. */
+  point_balance?: number | null;
+  /** Currency display name for the point balance column. */
+  points_currency_name?: string | false | null;
+  /** Member registration datetime. */
+  registered_at?: string | false | null;
+  phone_verified?: boolean | "yes" | "no" | string | null;
+  email_verified?: boolean | "yes" | "no" | string | null;
 };
 
 export type BroadcastCouponPool = {
@@ -240,10 +253,23 @@ export type BroadcastRecipient = {
   line_error?: string | false;
 };
 
+/** Counts by broadcast status from GET /portal/broadcasts. */
+export type BroadcastStatusCounts = {
+  all?: number;
+  scheduled?: number;
+  pending?: number;
+  running?: number;
+  sent?: number;
+  done?: number;
+  failed?: number;
+  cancelled?: number;
+};
+
 export type BroadcastListResponse = {
   broadcasts: PortalBroadcast[];
   total: number;
   can_broadcast?: boolean;
+  status_counts?: BroadcastStatusCounts;
 };
 
 export type BroadcastActiveResponse = {
@@ -255,12 +281,26 @@ export type BroadcastDetailResponse = {
   broadcast: PortalBroadcast;
 };
 
+/** Valid `status` query values for GET /portal/broadcasts. */
+export type BroadcastListStatus =
+  | "all"
+  | "scheduled"
+  | "pending"
+  | "running"
+  | "sent"
+  | "done"
+  | "failed"
+  | "cancelled";
+
 export type BroadcastListParams = {
   source?: string;
   limit?: number;
   offset?: number;
-  /** Filter by state, e.g. `scheduled`, `cancelled`, or comma-separated values. */
-  state?: string;
+  /**
+   * Filter by status. Allowed: scheduled, pending, running, sent, done,
+   * failed, cancelled, all. Omit or use `all` for every status.
+   */
+  status?: BroadcastListStatus;
 };
 
 export type BroadcastDetailParams = {
