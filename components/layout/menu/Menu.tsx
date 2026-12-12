@@ -6,6 +6,7 @@ import {
   BadgeCheck,
   Building2,
   LayoutDashboard,
+  Megaphone,
   Menu as MenuIcon,
   Package,
   Plug,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import MenuSection from "./MenuSection";
 import Profile from "./Profile";
+import { partnerCanBroadcast } from "@/components/broadcasts/broadcastShared";
 import { useApp } from "@/providers/app-provider";
 import { canAccessPath, getUserRole, isAdmin } from "@/utils/roles";
 
@@ -29,6 +31,7 @@ type MenuLeaf = {
   label: string;
   path: string;
   requiresWarranty?: boolean;
+  requiresBroadcast?: boolean;
   requiresAdmin?: boolean;
 };
 
@@ -68,6 +71,13 @@ const MENU_GROUPS: MenuGroup[] = [
         icon: <BadgeCheck className={iconClassName} />,
         label: "ระดับสมาชิก",
         path: "/dashboard/tier",
+      },
+      {
+        icon: <Megaphone className={iconClassName} />,
+        label: "Broadcast",
+        path: "/dashboard/broadcasts",
+        requiresBroadcast: true,
+        requiresAdmin: true,
       },
     ],
   },
@@ -181,6 +191,9 @@ export default function Menu() {
       ...group,
       items: group.items.filter((item) => {
         if (item.requiresWarranty && !me?.partner.warranty_enabled) {
+          return false;
+        }
+        if (item.requiresBroadcast && !partnerCanBroadcast(me?.partner)) {
           return false;
         }
         if (item.requiresAdmin && !isAdmin(me)) {

@@ -2,6 +2,7 @@
 
 import AdjustPointModal from "@/components/members/AdjustPointModal";
 import MemberAvatar from "@/components/members/MemberAvatar";
+import SendBroadcastModal from "@/components/members/SendBroadcastModal";
 import UserCoupons from "@/components/members/UserCoupons";
 import UserPointHistory from "@/components/members/UserPointHistory";
 import ZortoutMemberSyncProgress, {
@@ -82,6 +83,13 @@ export default function MemberDetailPage({ userId }: MemberDetailPageProps) {
 
   const handlePointAdjusted = async () => {
     setSuccessMessage("ปรับ point สำเร็จ");
+    await loadUser();
+    setActivityRefreshKey((key) => key + 1);
+    setTimeout(() => setSuccessMessage(null), 3000);
+  };
+
+  const handleBroadcastSent = async () => {
+    setSuccessMessage("สร้าง Broadcast รายคนสำเร็จ");
     await loadUser();
     setActivityRefreshKey((key) => key + 1);
     setTimeout(() => setSuccessMessage(null), 3000);
@@ -192,6 +200,20 @@ export default function MemberDetailPage({ userId }: MemberDetailPageProps) {
               value={formatUserAddress(user.address)}
               className="sm:col-span-2"
             />
+            {Object.entries(user.custom_fields || {}).map(([key, value]) => (
+              <InfoItem
+                key={key}
+                label={`ฟิลด์เพิ่มเติม (${key})`}
+                value={displayValue(
+                  typeof value === "string" || typeof value === "number"
+                    ? String(value)
+                    : value == null
+                      ? false
+                      : JSON.stringify(value),
+                )}
+                className="sm:col-span-2"
+              />
+            ))}
           </dl>
 
           {zortoutReady ? (
@@ -233,7 +255,13 @@ export default function MemberDetailPage({ userId }: MemberDetailPageProps) {
             <h2 className="text-lg font-semibold text-defualt-text">
               Point คงเหลือ
             </h2>
-            <AdjustPointModal user={user} onSuccess={handlePointAdjusted} />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <SendBroadcastModal
+                user={user}
+                onSuccess={handleBroadcastSent}
+              />
+              <AdjustPointModal user={user} onSuccess={handlePointAdjusted} />
+            </div>
           </div>
           <PointBalances points={user.points} />
         </section>

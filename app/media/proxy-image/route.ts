@@ -2,13 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 
 const ALLOWED_HOST_SUFFIXES = [
   "amazonaws.com",
+  "bopp.digital",
 ];
 
 function isAllowedImageUrl(url: string) {
   try {
     const parsed = new URL(url);
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
     return ALLOWED_HOST_SUFFIXES.some((suffix) =>
-      parsed.hostname.endsWith(suffix),
+      parsed.hostname === suffix || parsed.hostname.endsWith(`.${suffix}`),
     );
   } catch {
     return false;
