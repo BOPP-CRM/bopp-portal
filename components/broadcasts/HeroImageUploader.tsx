@@ -1,7 +1,7 @@
 "use client";
 
 import { ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { uploadBroadcastImage } from "@/services/broadcasts/broadcasts";
 import { handleError } from "@/utils/errors";
 import { readFileAsDataUrl } from "@/utils/file";
@@ -43,8 +43,24 @@ export default function HeroImageUploader({
   const [uploading, setUploading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Prefer /media/proxy-image for S3 (same as other uploads). Fall back to the
+  // raw https URL when the proxy rejects the host or fails to fetch — matching
+  // Live Preview, which already uses the raw hero_image_url.
+  const [useDirectUrl, setUseDirectUrl] = useState(false);
+  const [imageBroken, setImageBroken] = useState(false);
 
-  const previewUrl = value?.trim() ? getProxiedImageUrl(value.trim()) : "";
+  const trimmedValue = value?.trim() || "";
+  const proxiedUrl = trimmedValue ? getProxiedImageUrl(trimmedValue) : "";
+  const previewUrl = trimmedValue
+    ? useDirectUrl
+      ? trimmedValue
+      : proxiedUrl || trimmedValue
+    : "";
+
+  useEffect(() => {
+    setUseDirectUrl(false);
+    setImageBroken(false);
+  }, [trimmedValue]);
 
   const uploadFile = async (file: File | null | undefined) => {
     if (!file || disabled) return;
@@ -89,12 +105,29 @@ export default function HeroImageUploader({
       {previewUrl ? (
         <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white">
           <div className="relative aspect-[20/13] bg-gray-10">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={previewUrl}
-              alt="Hero preview"
-              className="size-full object-cover"
-            />
+            {imageBroken ? (
+              <div className="flex size-full flex-col items-center justify-center gap-1 px-4 text-center">
+                <ImagePlus className="size-6 text-gray-100" />
+                <p className="text-xs text-gray-100">
+                  โหลดรูปไม่สำเร็จ — URL อาจยังเข้าถึงไม่ได้
+                </p>
+              </div>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={useDirectUrl ? "direct" : "proxy"}
+                src={previewUrl}
+                alt="Hero preview"
+                className="size-full object-cover"
+                onError={() => {
+                  if (!useDirectUrl && trimmedValue) {
+                    setUseDirectUrl(true);
+                    return;
+                  }
+                  setImageBroken(true);
+                }}
+              />
+            )}
             {uploading ? (
               <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                 <Loader2 className="size-6 animate-spin text-white" />
@@ -116,6 +149,8 @@ export default function HeroImageUploader({
               disabled={disabled || uploading}
               onClick={() => {
                 setError(null);
+                setImageBroken(false);
+                setUseDirectUrl(false);
                 onChange("");
               }}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-gray-10 px-3 py-1.5 text-xs font-medium text-red-100 transition hover:bg-gray-10/80 disabled:opacity-60"

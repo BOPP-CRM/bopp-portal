@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { BroadcastBubble } from "@/services/broadcasts/types";
+import { getProxiedImageUrl } from "@/utils/image";
 import { stripRewardDecorations, type RewardMode } from "./broadcastShared";
 
 type LineBubblePreviewProps = {
@@ -29,6 +31,20 @@ export default function LineBubblePreview({
   const ctaUrl = bubble.cta_url?.trim() || "";
   const showCta = Boolean(ctaLabel && ctaUrl);
   const hero = bubble.hero_image_url?.trim() || "";
+  const [useDirectHero, setUseDirectHero] = useState(false);
+  const [heroBroken, setHeroBroken] = useState(false);
+  const proxiedHero = hero ? getProxiedImageUrl(hero) : "";
+  const heroSrc = hero
+    ? useDirectHero
+      ? hero
+      : proxiedHero || hero
+    : "";
+
+  useEffect(() => {
+    setUseDirectHero(false);
+    setHeroBroken(false);
+  }, [hero]);
+
   const cleanRewardLabel = stripRewardDecorations(rewardLabel);
   const showReward = rewardMode !== "none" && Boolean(cleanRewardLabel);
 
@@ -63,15 +79,20 @@ export default function LineBubblePreview({
                 </div>
               ) : null}
 
-              {/* Match real LINE Flex: omit hero entirely when no image URL */}
-              {hero ? (
+              {/* Match real LINE Flex: omit hero entirely when no image URL / load fails */}
+              {heroSrc && !heroBroken ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={hero}
+                  key={useDirectHero ? "direct" : "proxy"}
+                  src={heroSrc}
                   alt=""
                   className="aspect-[20/13] w-full bg-gray-10 object-cover"
-                  onError={(event) => {
-                    event.currentTarget.style.display = "none";
+                  onError={() => {
+                    if (!useDirectHero && hero) {
+                      setUseDirectHero(true);
+                      return;
+                    }
+                    setHeroBroken(true);
                   }}
                 />
               ) : null}
