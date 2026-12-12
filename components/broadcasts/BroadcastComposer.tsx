@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import AudienceFilters, {
   getInitialVisibleConditions,
 } from "@/components/broadcasts/AudienceFilters";
@@ -22,7 +22,7 @@ import {
   formatPointsRewardLabel,
   genderDisplayLabel,
   getActiveExtraConditions,
-  isInvalidHeroImageUrl,
+  getStepIssues,
   partnerCanBroadcast,
   pickDefaultRewardCta,
   verifiedDisplayLabel,
@@ -59,7 +59,15 @@ import {
 } from "@/utils/datetime";
 import { handleError } from "@/utils/errors";
 import { formatNumber } from "@/utils/format";
-import { Check, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Plus, X } from "lucide-react";
+
+type StepIndicatorStatus = "active" | "complete" | "warning" | "upcoming";
+
+const PRIMARY_BTN_CLASS =
+  "group inline-flex items-center gap-2 rounded-xl bg-[#c87d4b] px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-all hover:bg-[#b56c3b] hover:shadow active:scale-[0.99] cursor-pointer disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100";
+
+const SECONDARY_BTN_CLASS =
+  "group inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-4 py-2.5 text-sm font-medium text-stone-700 transition-all hover:border-stone-300 hover:bg-stone-50 cursor-pointer";
 
 const LINE_NOT_CONNECTED_PATTERNS = [
   "line_channel_access_token_required",
@@ -229,6 +237,10 @@ export default function BroadcastComposer({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resourcesError, setResourcesError] = useState<string | null>(null);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+  const [visitedSteps, setVisitedSteps] = useState<Set<BroadcastWizardStep>>(
+    () => new Set([resolvedInitialStep]),
+  );
   const [previewRewardCta, setPreviewRewardCta] =
     useState<DefaultRewardCtaMap | null>(null);
   const [visibleConditions, setVisibleConditions] = useState<
@@ -243,7 +255,39 @@ export default function BroadcastComposer({
   const [scheduleDraft, setScheduleDraft] = useState(() =>
     getThaiDatetimeLocalValue(),
   );
+  const wizardTopRef = useRef<HTMLDivElement>(null);
   const rewardCtaMap = previewRewardCta ?? partnerRewardCta ?? null;
+
+  const stepIssuesById = useMemo(() => {
+    const map = {} as Record<BroadcastWizardStep, string[]>;
+    for (const item of wizardSteps) {
+      map[item.id] = getStepIssues(state, item.id);
+    }
+    return map;
+  }, [state, wizardSteps]);
+
+  const blockingSteps = useMemo(
+    () =>
+      wizardSteps.filter((item) => (stepIssuesById[item.id]?.length ?? 0) > 0),
+    [wizardSteps, stepIssuesById],
+  );
+
+  const hasBlockingStepIssues = blockingSteps.length > 0;
+  const stepIndex = wizardSteps.findIndex((item) => item.id === step);
+
+  const goToStep = (next: BroadcastWizardStep) => {
+    setSubmitError(null);
+    setStep(next);
+    setVisitedSteps((prev) => {
+      if (prev.has(next)) return prev;
+      const copy = new Set(prev);
+      copy.add(next);
+      return copy;
+    });
+    requestAnimationFrame(() => {
+      wizardTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -479,44 +523,19 @@ export default function BroadcastComposer({
     patchState({ scheduledLocalTimes: next });
   };
 
+  const firstIssue = (stepId: BroadcastWizardStep): string | null =>
+    stepIssuesById[stepId]?.[0] ?? null;
+
   const validateBeforeSend = (): string | null => {
-    if (!state.name.trim()) return "กรุณาระบุชื่อ Broadcast";
-    if (state.messageType === "bubble") {
-      if (!state.bubble.title?.trim()) return "กรุณาระบุ Title ของ Bubble";
-      const ctaUrl = state.bubble.cta_url?.trim() || "";
-      if (ctaUrl && !ctaUrl.startsWith("https://")) {
-        return "CTA URL ต้องขึ้นต้นด้วย https://";
-      }
-      if (isInvalidHeroImageUrl(state.bubble.hero_image_url)) {
-        return "รูป Hero ต้องเป็น URL แบบ https";
-      }
-      if (state.bubble.cta_label?.trim() && !state.bubble.cta_url?.trim()) {
-        return "กรุณาระบุ CTA URL เมื่อมีข้อความปุ่มกด หรือเลือกของรางวัลเพื่อใช้ลิงก์อัตโนมัติ";
-      }
-    } else if (!state.messageText.trim()) {
-      return "กรุณาระบุข้อความ";
-    }
-    if (state.rewardMode === "coupon" && state.couponId <= 0) {
-      return "กรุณาเลือก Coupon";
-    }
-    if (state.rewardMode === "points") {
-      const value = Number(state.pointValue);
-      if (!value || value <= 0) return "กรุณาระบุจำนวน Point ที่ถูกต้อง";
-      if (state.pointCurrencyId <= 0) return "กรุณาเลือกสกุล Point";
-    }
-    if (state.scheduleMode === "later") {
-      if (state.scheduledLocalTimes.length === 0) {
-        return "กรุณาเพิ่มเวลารอบส่งล่วงหน้าอย่างน้อย 1 รอบ";
-      }
-      const invalid = state.scheduledLocalTimes.some(
-        (value) => !toBangkokIsoDateTime(value),
-      );
-      if (invalid) return "รูปแบบวันเวลาส่งล่วงหน้าไม่ถูกต้อง";
+    for (const item of wizardSteps) {
+      const issue = firstIssue(item.id);
+      if (issue) return issue;
     }
     return null;
   };
 
   const handleSubmit = async () => {
+    setSubmitAttempted(true);
     setSubmitError(null);
     const validationError = validateBeforeSend();
     if (validationError) {
@@ -648,6 +667,8 @@ export default function BroadcastComposer({
       setCtaManual(false);
       setActiveTemplateId(null);
       setPreview(null);
+      setSubmitAttempted(false);
+      setVisitedSteps(new Set([defaultStep]));
       setStep(defaultStep);
       setScheduleDraft(getThaiDatetimeLocalValue());
     } catch (error) {
@@ -657,20 +678,46 @@ export default function BroadcastComposer({
     }
   };
 
-  const goNextFromAudience = () => setStep("message");
-  const goNextFromMessage = () => {
+  const goNextFromAudience = () => {
     setSubmitError(null);
-    const error = validateBeforeSend();
-    // Allow moving to schedule even if schedule validation fails; only block on message/reward.
-    if (
-      error &&
-      !error.includes("ล่วงหน้า") &&
-      !error.includes("วันเวลาส่ง")
-    ) {
-      setSubmitError(error);
+    const audienceIssue = firstIssue("audience");
+    if (audienceIssue) {
+      setSubmitError(audienceIssue);
+      setVisitedSteps((prev) => new Set(prev).add("audience"));
       return;
     }
-    setStep("schedule");
+    goToStep("message");
+  };
+
+  const goNextFromMessage = () => {
+    setSubmitError(null);
+    const messageIssue = firstIssue("message");
+    // Block only on message/reward issues; schedule is validated on the next step.
+    if (messageIssue) {
+      setSubmitError(messageIssue);
+      setVisitedSteps((prev) => new Set(prev).add("message"));
+      return;
+    }
+    goToStep("schedule");
+  };
+
+  const revealStepIssues = (index: number, stepId: BroadcastWizardStep) => {
+    if (submitAttempted || step === "schedule") return true;
+    if (index < stepIndex) return true;
+    if (visitedSteps.has(stepId) && stepId !== step) return true;
+    return false;
+  };
+
+  const getStepIndicatorStatus = (
+    index: number,
+    stepId: BroadcastWizardStep,
+  ): StepIndicatorStatus => {
+    if (stepId === step) return "active";
+    const issues = stepIssuesById[stepId] ?? [];
+    const reveal = revealStepIssues(index, stepId);
+    if (reveal && issues.length > 0) return "warning";
+    if (index < stepIndex && issues.length === 0) return "complete";
+    return "upcoming";
   };
 
   const rewardSummaryText = (() => {
@@ -747,10 +794,11 @@ export default function BroadcastComposer({
     ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,300px)]"
     : "grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]";
 
-  const stepIndex = wizardSteps.findIndex((item) => item.id === step);
-
   return (
-    <div className={compact ? "space-y-5" : "space-y-6"}>
+    <div
+      ref={wizardTopRef}
+      className={compact ? "space-y-5" : "space-y-6"}
+    >
       {memberSummary}
 
       {resourcesError ? (
@@ -765,34 +813,46 @@ export default function BroadcastComposer({
       >
         <ol className="flex w-full flex-wrap items-center gap-y-2 sm:flex-nowrap">
           {wizardSteps.flatMap((item, index) => {
-            const active = item.id === step;
-            const completed = index < stepIndex;
+            const status = getStepIndicatorStatus(index, item.id);
+            const firstStepIssue = stepIssuesById[item.id]?.[0];
             const nodes = [
               <li key={item.id} className="shrink-0">
                 <button
                   type="button"
-                  onClick={() => {
-                    setSubmitError(null);
-                    setStep(item.id);
-                  }}
+                  title={
+                    status === "warning" && firstStepIssue
+                      ? firstStepIssue
+                      : undefined
+                  }
+                  onClick={() => goToStep(item.id)}
                   className={`inline-flex shrink-0 cursor-pointer items-center gap-2.5 rounded-full px-3 py-1.5 transition ${
-                    active
+                    status === "active"
                       ? "bg-amber-50/70 font-semibold text-stone-900 ring-1 ring-amber-200/70"
-                      : completed
-                        ? "font-medium text-stone-800 hover:bg-stone-50"
-                        : "text-stone-500 hover:text-stone-800"
+                      : status === "warning"
+                        ? "font-medium text-rose-800 hover:bg-rose-50"
+                        : status === "complete"
+                          ? "font-medium text-stone-800 hover:bg-stone-50"
+                          : "text-stone-500 hover:text-stone-800"
                   }`}
                 >
                   <span
                     className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
-                      active
+                      status === "active"
                         ? "bg-brown-100 text-white"
-                        : completed
-                          ? "bg-emerald-600 text-white"
-                          : "border border-stone-300 bg-white text-stone-400"
+                        : status === "warning"
+                          ? "bg-rose-600 text-white ring-2 ring-rose-200"
+                          : status === "complete"
+                            ? "bg-emerald-600 text-white"
+                            : "border border-stone-300 bg-white text-stone-400"
                     }`}
                   >
-                    {completed ? <Check className="size-3.5" /> : item.number}
+                    {status === "complete" ? (
+                      <Check className="size-3.5" />
+                    ) : status === "warning" ? (
+                      <span aria-hidden>!</span>
+                    ) : (
+                      item.number
+                    )}
                   </span>
                   <span className="truncate text-sm">{item.label}</span>
                 </button>
@@ -835,24 +895,33 @@ export default function BroadcastComposer({
           </div>
 
           {filterSummaryChips.length > 0 ? (
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              {filterSummaryChips.map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  onClick={() => clearSummaryChip(chip.id)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-gray-200 bg-gray-10 px-2.5 py-1 text-xs font-medium text-defualt-text transition hover:border-brown-100 hover:bg-brown-yellow-5"
-                  aria-label={`ล้างตัวกรอง ${chip.label}`}
-                >
-                  <span>{chip.label}</span>
-                  <X className="size-3.5 shrink-0 text-gray-100" />
-                </button>
+            <div className="mt-4 flex flex-wrap items-center gap-x-1.5 gap-y-2">
+              {filterSummaryChips.map((chip, index) => (
+                <div key={chip.id} className="inline-flex items-center gap-1.5">
+                  {index > 0 ? (
+                    <span
+                      className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-stone-500"
+                      aria-hidden
+                    >
+                      และ
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => clearSummaryChip(chip.id)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-gray-200 bg-gray-10 px-2.5 py-1 text-xs font-medium text-defualt-text transition hover:border-brown-100 hover:bg-brown-yellow-5"
+                    aria-label={`ล้างตัวกรอง ${chip.label}`}
+                  >
+                    <span>{chip.label}</span>
+                    <X className="size-3.5 shrink-0 text-gray-100" />
+                  </button>
+                </div>
               ))}
-              {filterSummaryChips.length >= 2 ? (
+              {filterSummaryChips.length >= 1 ? (
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="cursor-pointer text-xs font-medium text-brown-100 hover:underline"
+                  className="ml-1 cursor-pointer text-xs font-medium text-brown-100 hover:underline"
                 >
                   ล้างตัวกรองทั้งหมด
                 </button>
@@ -1009,13 +1078,19 @@ export default function BroadcastComposer({
             </div>
           ) : null}
 
-          <div className="mt-6 flex justify-end">
+          {submitError && step === "audience" ? (
+            <p className="mt-4 text-sm text-red-100">{submitError}</p>
+          ) : null}
+
+          <div className="mt-6 flex items-center justify-end gap-3 border-t border-stone-100 pt-4">
             <button
               type="button"
               onClick={goNextFromAudience}
-              className="cursor-pointer rounded-4xl bg-brown-100 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brown-100/80"
+              className={PRIMARY_BTN_CLASS}
             >
-              ถัดไป: ข้อความ →
+              <span>ถัดไป</span>
+              <span className="font-normal text-white/75">· ข้อความ</span>
+              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </button>
           </div>
         </section>
@@ -1112,24 +1187,32 @@ export default function BroadcastComposer({
               <p className="text-sm text-red-100">{submitError}</p>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              className={`mt-6 flex items-center gap-3 border-t border-stone-100 pt-4 ${
+                isOneOnOne ? "justify-end" : "justify-between"
+              }`}
+            >
               {!isOneOnOne ? (
                 <button
                   type="button"
-                  onClick={() => setStep("audience")}
-                  className="cursor-pointer rounded-4xl border border-gray-200 px-4 py-2 text-sm font-medium text-defualt-text transition hover:bg-gray-10"
+                  onClick={() => goToStep("audience")}
+                  className={SECONDARY_BTN_CLASS}
                 >
-                  ← กลับไปกลุ่มเป้าหมาย
+                  <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+                  <span>ย้อนกลับ</span>
+                  <span className="font-normal text-stone-400">
+                    · กลุ่มเป้าหมาย
+                  </span>
                 </button>
-              ) : (
-                <span />
-              )}
+              ) : null}
               <button
                 type="button"
                 onClick={goNextFromMessage}
-                className="cursor-pointer rounded-4xl bg-brown-100 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brown-100/80"
+                className={PRIMARY_BTN_CLASS}
               >
-                ถัดไป: ส่งตอนไหน →
+                <span>ถัดไป</span>
+                <span className="font-normal text-white/75">· ส่งตอนไหน</span>
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
               </button>
             </div>
           </section>
@@ -1243,14 +1326,24 @@ export default function BroadcastComposer({
                         สมาชิกที่เลือกไว้ ({memberIds?.length ?? 0} คน)
                       </span>
                     ) : filterSummaryChips.length > 0 ? (
-                      <div className="flex flex-wrap gap-1.5">
-                        {filterSummaryChips.map((chip) => (
-                          <span
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+                        {filterSummaryChips.map((chip, index) => (
+                          <div
                             key={chip.id}
-                            className="rounded-4xl border border-gray-200 bg-gray-10 px-2.5 py-1 text-xs text-defualt-text"
+                            className="inline-flex items-center gap-1.5"
                           >
-                            {chip.label}
-                          </span>
+                            {index > 0 ? (
+                              <span
+                                className="rounded-full bg-stone-100 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-stone-500"
+                                aria-hidden
+                              >
+                                และ
+                              </span>
+                            ) : null}
+                            <span className="rounded-4xl border border-gray-200 bg-gray-10 px-2.5 py-1 text-xs text-defualt-text">
+                              {chip.label}
+                            </span>
+                          </div>
                         ))}
                       </div>
                     ) : (
@@ -1294,23 +1387,53 @@ export default function BroadcastComposer({
               </dl>
             </div>
 
-            {submitError ? (
+            {blockingSteps.length > 0 ? (
+              <div className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-3 text-sm text-rose-800">
+                {blockingSteps.map((item) => {
+                  const issue = stepIssuesById[item.id]?.[0];
+                  if (!issue) return null;
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <p>
+                        ติดอยู่ที่ขั้นตอน {item.number} ({item.label}): {issue}
+                      </p>
+                      {item.id !== step ? (
+                        <button
+                          type="button"
+                          onClick={() => goToStep(item.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-rose-700 underline-offset-2 hover:underline"
+                        >
+                          ไปแก้ไขขั้นตอน {item.number} →
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : submitError ? (
               <p className="text-sm text-red-100">{submitError}</p>
             ) : null}
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="mt-6 flex items-center justify-between gap-3 border-t border-stone-100 pt-4">
               <button
                 type="button"
-                onClick={() => setStep("message")}
-                className="cursor-pointer rounded-4xl border border-gray-200 px-4 py-2 text-sm font-medium text-defualt-text transition hover:bg-gray-10"
+                onClick={() => goToStep("message")}
+                className={SECONDARY_BTN_CLASS}
               >
-                ← กลับไปข้อความ
+                <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+                <span>ย้อนกลับ</span>
+                <span className="font-normal text-stone-400">· ข้อความ</span>
               </button>
               <button
                 type="button"
-                disabled={isSubmitting || previewLoading}
+                disabled={
+                  isSubmitting || previewLoading || hasBlockingStepIssues
+                }
                 onClick={() => void handleSubmit()}
-                className="cursor-pointer rounded-4xl bg-brown-100 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brown-100/80 disabled:cursor-not-allowed disabled:opacity-60"
+                className={PRIMARY_BTN_CLASS}
               >
                 {isSubmitting ? "กำลังส่ง..." : resolvedSubmitLabel}
               </button>
