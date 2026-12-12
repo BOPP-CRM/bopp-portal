@@ -98,6 +98,27 @@ export function toApiDateTime(value: string) {
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}:${pad(date.getUTCSeconds())}`;
 }
 
+/**
+ * Convert a Bangkok `datetime-local` value (`YYYY-MM-DDTHH:mm`) to ISO-8601
+ * with an explicit `+07:00` offset for Broadcast scheduling payloads.
+ */
+export function toBangkokIsoDateTime(value: string) {
+  if (!value) return "";
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!match) return "";
+  const [, year, month, day, hour, minute] = match;
+  return `${year}-${month}-${day}T${hour}:${minute}:00+07:00`;
+}
+
+/** Current Bangkok wall-clock as `YYYY-MM-DDTHH:mm` for datetime-local inputs. */
+export function getThaiDatetimeLocalValue(date = new Date()) {
+  const { year, month, day, hour, minute } = formatDateInTimezone(
+    date,
+    THAI_TIMEZONE,
+  );
+  return `${year}-${month}-${day}T${hour}:${minute}`;
+}
+
 export function getThaiDateInputValue(date = new Date()) {
   const { year, month, day } = formatDateInTimezone(date, THAI_TIMEZONE);
   return `${year}-${month}-${day}`;

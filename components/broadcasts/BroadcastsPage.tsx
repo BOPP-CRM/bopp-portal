@@ -2,11 +2,19 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { getInitialVisibleConditions } from "@/components/broadcasts/AudienceFilters";
 import BroadcastComposer from "@/components/broadcasts/BroadcastComposer";
 import BroadcastHistoryPanel from "@/components/broadcasts/BroadcastHistoryPanel";
-import { partnerCanBroadcast } from "@/components/broadcasts/broadcastShared";
+import {
+  composerStateFromBroadcast,
+  partnerCanBroadcast,
+  type BroadcastComposerState,
+  type BroadcastWizardStep,
+  type ExtraConditionKey,
+} from "@/components/broadcasts/broadcastShared";
 import FilterGroup, { FilterBar } from "@/components/util/FilterGroup";
 import { useApp } from "@/providers/app-provider";
+import type { PortalBroadcast } from "@/services/broadcasts/types";
 import { Megaphone } from "lucide-react";
 
 type Tab = "create" | "history";
@@ -16,11 +24,21 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "history", label: "ประวัติ Broadcast" },
 ];
 
+type ComposerDraft = {
+  key: number;
+  state: BroadcastComposerState;
+  step: BroadcastWizardStep;
+  visibleConditions: ExtraConditionKey[];
+};
+
 export default function BroadcastsPage() {
   const { me } = useApp();
   const [tab, setTab] = useState<Tab>("create");
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [composerDraft, setComposerDraft] = useState<ComposerDraft | null>(
+    null,
+  );
 
   // Token-based readiness only — never gate on line_messaging_enabled.
   const canBroadcast = partnerCanBroadcast(me?.partner);
@@ -50,6 +68,21 @@ export default function BroadcastsPage() {
     );
   }
 
+  const handleCopySchedule = (broadcast: PortalBroadcast) => {
+    const state = composerStateFromBroadcast(broadcast, me?.partner.name);
+    setComposerDraft({
+      key: Date.now(),
+      state,
+      step: "schedule",
+      visibleConditions: getInitialVisibleConditions(state.filters),
+    });
+    setTab("create");
+    setSuccessMessage(
+      `คัดลอก “${broadcast.name}” แล้ว — ตั้งเวลารอบส่งใหม่ได้ที่ขั้นตอนส่งตอนไหน`,
+    );
+    setTimeout(() => setSuccessMessage(null), 4000);
+  };
+
   return (
     <div className="p-3 md:p-5">
       <div className="mb-4">
@@ -76,12 +109,19 @@ export default function BroadcastsPage() {
 
       {tab === "create" ? (
         <BroadcastComposer
+          key={composerDraft?.key ?? "new"}
           partnerName={me?.partner.name}
+          initialState={composerDraft?.state}
+          initialStep={composerDraft?.step}
+          initialVisibleConditions={composerDraft?.visibleConditions}
           onSuccess={(broadcast) => {
+            setComposerDraft(null);
             setSuccessMessage(
               broadcast.dry_run
                 ? `สร้างการทดสอบส่ง “${broadcast.name}” แล้ว`
-                : `สร้าง Broadcast “${broadcast.name}” แล้ว ระบบกำลังส่ง`,
+                : broadcast.scheduled_at
+                  ? `ตั้งเวลา Broadcast “${broadcast.name}” แล้ว`
+                  : `สร้าง Broadcast “${broadcast.name}” แล้ว ระบบกำลังส่ง`,
             );
             setHistoryRefreshKey((key) => key + 1);
             setTab("history");
@@ -89,7 +129,10 @@ export default function BroadcastsPage() {
           }}
         />
       ) : (
-        <BroadcastHistoryPanel refreshKey={historyRefreshKey} />
+        <BroadcastHistoryPanel
+          refreshKey={historyRefreshKey}
+          onCopySchedule={handleCopySchedule}
+        />
       )}
     </div>
   );

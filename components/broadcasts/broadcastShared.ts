@@ -1,12 +1,16 @@
 import type { PortalMePartner } from "@/services/auth/types";
 import type {
   BroadcastBubble,
+  BroadcastFilterSummary,
   BroadcastFilters,
   BroadcastReward,
+  BroadcastRewardSummary,
   BroadcastState,
   DefaultRewardCta,
   DefaultRewardCtaMap,
+  PortalBroadcast,
 } from "@/services/broadcasts/types";
+import { toDatetimeLocalValue } from "@/utils/datetime";
 
 export const ACCENT_PRESETS = [
   "#E85D04",
@@ -171,6 +175,22 @@ export const BIRTH_MONTH_OPTIONS = [
   { value: 12, label: "ธันวาคม" },
 ] as const;
 
+/** Short Thai month labels for condition rows / chips (ม.ค.–ธ.ค.). */
+export const BIRTH_MONTH_SHORT_OPTIONS = [
+  { value: 1, label: "ม.ค." },
+  { value: 2, label: "ก.พ." },
+  { value: 3, label: "มี.ค." },
+  { value: 4, label: "เม.ย." },
+  { value: 5, label: "พ.ค." },
+  { value: 6, label: "มิ.ย." },
+  { value: 7, label: "ก.ค." },
+  { value: 8, label: "ส.ค." },
+  { value: 9, label: "ก.ย." },
+  { value: 10, label: "ต.ค." },
+  { value: 11, label: "พ.ย." },
+  { value: 12, label: "ธ.ค." },
+] as const;
+
 export const GENDER_OPTIONS = [
   { value: "any", label: "ทุกเพศ" },
   { value: "M", label: "ชาย (M)" },
@@ -178,11 +198,298 @@ export const GENDER_OPTIONS = [
   { value: "O", label: "อื่นๆ (O)" },
 ] as const;
 
+export const GENDER_CONDITION_OPTIONS = [
+  { value: "M", label: "ชาย" },
+  { value: "F", label: "หญิง" },
+  { value: "O", label: "อื่นๆ" },
+] as const;
+
 export const VERIFIED_OPTIONS = [
   { value: "any", label: "ทั้งหมด" },
   { value: "yes", label: "ยืนยันแล้ว" },
   { value: "no", label: "ยังไม่ยืนยัน" },
 ] as const;
+
+export const VERIFIED_CONDITION_OPTIONS = [
+  { value: "yes", label: "ยืนยันแล้ว" },
+  { value: "no", label: "ยังไม่ยืนยัน" },
+] as const;
+
+export type ExtraConditionKey =
+  | "points"
+  | "birthMonth"
+  | "age"
+  | "gender"
+  | "signup"
+  | "phoneVerified"
+  | "emailVerified";
+
+export const EXTRA_CONDITION_OPTIONS: {
+  key: ExtraConditionKey;
+  label: string;
+}[] = [
+  { key: "points", label: "แต้มสะสม" },
+  { key: "birthMonth", label: "เดือนเกิด" },
+  { key: "age", label: "อายุ" },
+  { key: "gender", label: "เพศ" },
+  { key: "signup", label: "วันที่สมัคร" },
+  { key: "phoneVerified", label: "ยืนยันเบอร์โทร" },
+  { key: "emailVerified", label: "ยืนยันอีเมล" },
+];
+
+export type RangeOperator = "min" | "max" | "between";
+export type DateOperator = "from" | "to" | "between";
+
+export const RANGE_OPERATOR_OPTIONS: {
+  value: RangeOperator;
+  label: string;
+  symbol: string;
+}[] = [
+  { value: "min", label: "อย่างน้อย (≥)", symbol: "≥" },
+  { value: "max", label: "ไม่เกิน (≤)", symbol: "≤" },
+  { value: "between", label: "ระหว่าง", symbol: "–" },
+];
+
+export const DATE_OPERATOR_OPTIONS: {
+  value: DateOperator;
+  label: string;
+}[] = [
+  { value: "from", label: "ตั้งแต่" },
+  { value: "to", label: "ถึง" },
+  { value: "between", label: "ระหว่าง" },
+];
+
+export type FilterSummaryChip = {
+  id: string;
+  label: string;
+};
+
+function birthMonthShortLabel(month: number): string {
+  return (
+    BIRTH_MONTH_SHORT_OPTIONS.find((option) => option.value === month)?.label ??
+    String(month)
+  );
+}
+
+function genderLabel(gender: string): string {
+  return (
+    GENDER_CONDITION_OPTIONS.find((option) => option.value === gender)?.label ??
+    gender
+  );
+}
+
+function verifiedLabel(value: "yes" | "no"): string {
+  return (
+    VERIFIED_CONDITION_OPTIONS.find((option) => option.value === value)
+      ?.label ?? value
+  );
+}
+
+function hasNumericValue(value: string): boolean {
+  return value.trim() !== "" && Number.isFinite(Number(value));
+}
+
+/** True when Point condition has a currency and at least one bound. */
+export function hasActivePointsFilter(form: BroadcastFiltersForm): boolean {
+  return (
+    form.pointsCurrencyId > 0 &&
+    (hasNumericValue(form.pointsMin) || hasNumericValue(form.pointsMax))
+  );
+}
+
+export function inferRangeOperator(
+  minValue: string,
+  maxValue: string,
+): RangeOperator {
+  const hasMin = minValue.trim() !== "";
+  const hasMax = maxValue.trim() !== "";
+  if (hasMin && hasMax) return "between";
+  if (hasMax && !hasMin) return "max";
+  return "min";
+}
+
+export function inferDateOperator(
+  fromValue: string,
+  toValue: string,
+): DateOperator {
+  const hasFrom = fromValue.trim() !== "";
+  const hasTo = toValue.trim() !== "";
+  if (hasFrom && hasTo) return "between";
+  if (hasTo && !hasFrom) return "to";
+  return "from";
+}
+
+export function clearExtraCondition(
+  form: BroadcastFiltersForm,
+  key: ExtraConditionKey,
+): BroadcastFiltersForm {
+  switch (key) {
+    case "points":
+      return {
+        ...form,
+        pointsCurrencyId: 0,
+        pointsMin: "",
+        pointsMax: "",
+      };
+    case "birthMonth":
+      return { ...form, birthMonth: 0 };
+    case "age":
+      return { ...form, ageMin: "", ageMax: "" };
+    case "gender":
+      return { ...form, gender: "any" };
+    case "signup":
+      return { ...form, signupFrom: "", signupTo: "" };
+    case "phoneVerified":
+      return { ...form, phoneVerified: "any" };
+    case "emailVerified":
+      return { ...form, emailVerified: "any" };
+    default:
+      return form;
+  }
+}
+
+export function clearFilterChip(
+  form: BroadcastFiltersForm,
+  chipId: string,
+): BroadcastFiltersForm {
+  if (chipId === "inactive") {
+    return {
+      ...form,
+      inactiveDays: 0,
+      lastActiveFrom: "",
+      lastActiveTo: "",
+    };
+  }
+  if (chipId.startsWith("tier:")) {
+    const tierId = Number(chipId.slice("tier:".length));
+    return {
+      ...form,
+      tierIds: form.tierIds.filter((id) => id !== tierId),
+    };
+  }
+  if (chipId.startsWith("extra:")) {
+    return clearExtraCondition(
+      form,
+      chipId.slice("extra:".length) as ExtraConditionKey,
+    );
+  }
+  return form;
+}
+
+type ChipContext = {
+  tiers: { id: number; name: string }[];
+  currencies: { id: number; name: string }[];
+};
+
+/**
+ * Compact removable summary chips for any active audience filter
+ * (Last active, Tier, or extra conditions with a value).
+ */
+export function buildFilterSummaryChips(
+  form: BroadcastFiltersForm,
+  context: ChipContext,
+): FilterSummaryChip[] {
+  const chips: FilterSummaryChip[] = [];
+
+  if (form.inactiveDays > 0) {
+    chips.push({
+      id: "inactive",
+      label: `ไม่ได้ใช้งานเกิน ${form.inactiveDays} วัน`,
+    });
+  } else if (form.lastActiveFrom || form.lastActiveTo) {
+    const from = form.lastActiveFrom || "…";
+    const to = form.lastActiveTo || "…";
+    chips.push({
+      id: "inactive",
+      label: `Last active: ${from} → ${to}`,
+    });
+  }
+
+  for (const tierId of form.tierIds) {
+    const tier = context.tiers.find((item) => item.id === tierId);
+    chips.push({
+      id: `tier:${tierId}`,
+      label: `Tier: ${tier?.name ?? tierId}`,
+    });
+  }
+
+  if (hasActivePointsFilter(form)) {
+    const currency =
+      context.currencies.find((item) => item.id === form.pointsCurrencyId)
+        ?.name ?? "Point";
+    const hasMin = hasNumericValue(form.pointsMin);
+    const hasMax = hasNumericValue(form.pointsMax);
+    let label = currency;
+    if (hasMin && hasMax) {
+      label = `${currency} ${form.pointsMin}–${form.pointsMax}`;
+    } else if (hasMin) {
+      label = `${currency} ≥ ${form.pointsMin}`;
+    } else if (hasMax) {
+      label = `${currency} ≤ ${form.pointsMax}`;
+    }
+    chips.push({ id: "extra:points", label });
+  }
+
+  if (form.birthMonth > 0) {
+    chips.push({
+      id: "extra:birthMonth",
+      label: `เดือนเกิด: ${birthMonthShortLabel(form.birthMonth)}`,
+    });
+  }
+
+  if (form.ageMin.trim() || form.ageMax.trim()) {
+    const hasMin = form.ageMin.trim() !== "";
+    const hasMax = form.ageMax.trim() !== "";
+    let label = "อายุ";
+    if (hasMin && hasMax) {
+      label = `อายุ ${form.ageMin}–${form.ageMax}`;
+    } else if (hasMin) {
+      label = `อายุ ≥ ${form.ageMin}`;
+    } else {
+      label = `อายุ ≤ ${form.ageMax}`;
+    }
+    chips.push({ id: "extra:age", label });
+  }
+
+  if (form.gender && form.gender !== "any") {
+    chips.push({
+      id: "extra:gender",
+      label: `เพศ: ${genderLabel(form.gender)}`,
+    });
+  }
+
+  if (form.signupFrom || form.signupTo) {
+    const hasFrom = Boolean(form.signupFrom);
+    const hasTo = Boolean(form.signupTo);
+    let label = "วันที่สมัคร";
+    if (hasFrom && hasTo) {
+      label = `สมัคร ${form.signupFrom} → ${form.signupTo}`;
+    } else if (hasFrom) {
+      label = `สมัครตั้งแต่ ${form.signupFrom}`;
+    } else {
+      label = `สมัครถึง ${form.signupTo}`;
+    }
+    chips.push({ id: "extra:signup", label });
+  }
+
+  if (form.phoneVerified !== "any") {
+    chips.push({
+      id: "extra:phoneVerified",
+      label: `ยืนยันเบอร์โทร: ${verifiedLabel(form.phoneVerified)}`,
+    });
+  }
+
+  if (form.emailVerified !== "any") {
+    chips.push({
+      id: "extra:emailVerified",
+      label: `ยืนยันอีเมล: ${verifiedLabel(form.emailVerified)}`,
+    });
+  }
+
+  return chips;
+}
+
+export type BroadcastScheduleMode = "now" | "later";
 
 export type BroadcastComposerState = {
   name: string;
@@ -197,7 +504,12 @@ export type BroadcastComposerState = {
   dryRun: boolean;
   sendLine: boolean;
   filters: BroadcastFiltersForm;
+  scheduleMode: BroadcastScheduleMode;
+  /** Bangkok `datetime-local` values (`YYYY-MM-DDTHH:mm`) queued for later send. */
+  scheduledLocalTimes: string[];
 };
+
+export type BroadcastWizardStep = "audience" | "message" | "schedule";
 
 export type BroadcastFiltersForm = {
   inactiveDays: number;
@@ -267,7 +579,156 @@ export function createDefaultComposerState(
     dryRun: false,
     sendLine: true,
     filters: createDefaultFiltersForm(),
+    scheduleMode: "now",
+    scheduledLocalTimes: [],
   };
+}
+
+function apiDateToDateInput(value: string | false | null | undefined): string {
+  if (!value) return "";
+  const match = String(value)
+    .trim()
+    .match(/^(\d{4}-\d{2}-\d{2})/);
+  return match?.[1] ?? "";
+}
+
+function optionalNumberToString(value: number | false | null | undefined): string {
+  if (value === false || value === null || value === undefined) return "";
+  return String(value);
+}
+
+/** Rebuild filter form state from a saved broadcast filter summary (copy flow). */
+export function filtersFormFromSummary(
+  summary?: BroadcastFilterSummary | null,
+): BroadcastFiltersForm {
+  const form = createDefaultFiltersForm();
+  if (!summary) return form;
+
+  const inactiveDays =
+    typeof summary.inactive_days === "number" ? summary.inactive_days : 0;
+  form.inactiveDays = inactiveDays > 0 ? inactiveDays : 0;
+  form.lastActiveFrom = apiDateToDateInput(summary.last_active_from);
+  form.lastActiveTo = apiDateToDateInput(summary.last_active_to);
+  form.tierIds = summary.tier_ids?.length
+    ? [...summary.tier_ids]
+    : summary.tiers?.map((tier) => tier.id) ?? [];
+  form.gender = summary.gender || "any";
+  form.phoneVerified =
+    summary.phone_verified === "yes" || summary.phone_verified === "no"
+      ? summary.phone_verified
+      : "any";
+  form.emailVerified =
+    summary.email_verified === "yes" || summary.email_verified === "no"
+      ? summary.email_verified
+      : "any";
+  form.birthMonth =
+    typeof summary.birth_month === "number" ? summary.birth_month : 0;
+  form.ageMin = optionalNumberToString(summary.age_min);
+  form.ageMax = optionalNumberToString(summary.age_max);
+  form.signupFrom = apiDateToDateInput(summary.signup_from);
+  form.signupTo = apiDateToDateInput(summary.signup_to);
+  form.pointsCurrencyId =
+    typeof summary.points_currency_id === "number"
+      ? summary.points_currency_id
+      : 0;
+  form.pointsMin = optionalNumberToString(summary.points_min);
+  form.pointsMax = optionalNumberToString(summary.points_max);
+  return form;
+}
+
+function rewardFromSummary(
+  reward: BroadcastRewardSummary | false | undefined,
+  broadcast: PortalBroadcast,
+): Pick<
+  BroadcastComposerState,
+  "rewardMode" | "couponId" | "pointValue" | "pointCurrencyId" | "pointNote"
+> {
+  if (reward && typeof reward === "object") {
+    if (reward.type === "coupon") {
+      return {
+        rewardMode: "coupon",
+        couponId: reward.coupon.id,
+        pointValue: "",
+        pointCurrencyId: 0,
+        pointNote: "",
+      };
+    }
+    if (reward.type === "points") {
+      return {
+        rewardMode: "points",
+        couponId: 0,
+        pointValue: String(reward.points.value ?? ""),
+        pointCurrencyId:
+          typeof reward.points.currency_id === "number"
+            ? reward.points.currency_id
+            : 0,
+        pointNote:
+          typeof reward.points.note === "string" ? reward.points.note : "",
+      };
+    }
+  }
+  if (broadcast.include_coupon && broadcast.coupon) {
+    return {
+      rewardMode: "coupon",
+      couponId: broadcast.coupon.id,
+      pointValue: "",
+      pointCurrencyId: 0,
+      pointNote: "",
+    };
+  }
+  return {
+    rewardMode: "none",
+    couponId: 0,
+    pointValue: "",
+    pointCurrencyId: 0,
+    pointNote: "",
+  };
+}
+
+/** Prefill composer from an existing campaign (คัดลอกตั้งเวลาใหม่). */
+export function composerStateFromBroadcast(
+  broadcast: PortalBroadcast,
+  partnerName?: string,
+): BroadcastComposerState {
+  const bubble =
+    broadcast.bubble && typeof broadcast.bubble === "object"
+      ? { ...createDefaultBubble(partnerName), ...broadcast.bubble }
+      : createDefaultBubble(partnerName);
+  const messageType =
+    broadcast.message_type === "text" ? "text" : "bubble";
+  const rewardFields = rewardFromSummary(broadcast.reward, broadcast);
+
+  return {
+    ...createDefaultComposerState(partnerName),
+    name: broadcast.name || "",
+    messageType,
+    messageText:
+      typeof broadcast.message_text === "string" ? broadcast.message_text : "",
+    bubble,
+    dryRun: Boolean(broadcast.dry_run),
+    sendLine: broadcast.send_line !== false,
+    filters: filtersFormFromSummary(broadcast.filters),
+    scheduleMode: "later",
+    scheduledLocalTimes: [],
+    ...rewardFields,
+  };
+}
+
+export function isScheduledBroadcast(broadcast: PortalBroadcast): boolean {
+  if (broadcast.state === "scheduled") return true;
+  if (!broadcast.scheduled_at) return false;
+  return broadcast.state === "pending" || broadcast.state === "draft";
+}
+
+export function isSentBroadcast(broadcast: PortalBroadcast): boolean {
+  return (
+    broadcast.state === "done" ||
+    broadcast.state === "sent" ||
+    broadcast.state === "completed" ||
+    broadcast.state === "running" ||
+    broadcast.state === "failed" ||
+    (broadcast.state === "pending" && !isScheduledBroadcast(broadcast))
+  );
 }
 
 function toApiDatetime(localValue: string, endOfDay = false): string | null {
@@ -318,7 +779,8 @@ export function buildApiFilters(
   filters.signup_from = toApiDatetime(form.signupFrom);
   filters.signup_to = toApiDatetime(form.signupTo, true);
 
-  if (form.pointsCurrencyId > 0) {
+  // Only send points_* when the Point condition is active with a value.
+  if (hasActivePointsFilter(form)) {
     filters.points_currency_id = form.pointsCurrencyId;
     filters.points_min = parseOptionalNumber(form.pointsMin);
     filters.points_max = parseOptionalNumber(form.pointsMax);
@@ -416,16 +878,20 @@ export function broadcastStateLabel(state: BroadcastState | string): string {
   switch (state) {
     case "draft":
       return "Draft";
+    case "scheduled":
+      return "รอส่ง";
     case "pending":
       return "Pending";
     case "running":
       return "Running";
     case "done":
-      return "Done";
+    case "sent":
+    case "completed":
+      return "ส่งแล้ว";
     case "failed":
       return "Failed";
     case "cancelled":
-      return "Cancelled";
+      return "ยกเลิกแล้ว";
     default:
       return state;
   }
@@ -433,11 +899,15 @@ export function broadcastStateLabel(state: BroadcastState | string): string {
 
 export function broadcastStateClassName(state: BroadcastState | string): string {
   switch (state) {
+    case "scheduled":
+      return "bg-amber-50 text-amber-800";
     case "pending":
       return "bg-brown-yellow-5 text-brown-100";
     case "running":
       return "bg-sky-50 text-sky-700";
     case "done":
+    case "sent":
+    case "completed":
       return "bg-emerald-50 text-emerald-700";
     case "failed":
       return "bg-red-50 text-red-100";
@@ -447,6 +917,53 @@ export function broadcastStateClassName(state: BroadcastState | string): string 
       return "bg-gray-10 text-gray-100";
   }
 }
+
+export function audienceSummaryFromBroadcast(
+  broadcast: PortalBroadcast,
+): string {
+  const filters = broadcast.filters;
+  if (!filters) return "ทุกสมาชิก";
+  const parts: string[] = [];
+  if (filters.member_ids && filters.member_ids.length > 0) {
+    parts.push(`สมาชิก ${filters.member_ids.length} คน`);
+  }
+  if (filters.tiers && filters.tiers.length > 0) {
+    parts.push(`Tier: ${filters.tiers.map((tier) => tier.name).join(", ")}`);
+  } else if (filters.tier_ids && filters.tier_ids.length > 0) {
+    parts.push(`Tier × ${filters.tier_ids.length}`);
+  }
+  if (typeof filters.inactive_days === "number" && filters.inactive_days > 0) {
+    parts.push(`ไม่ได้ใช้งานเกิน ${filters.inactive_days} วัน`);
+  }
+  if (filters.gender && filters.gender !== "any") {
+    parts.push(`เพศ ${filters.gender}`);
+  }
+  if (typeof filters.birth_month === "number" && filters.birth_month > 0) {
+    parts.push(`เดือนเกิด ${filters.birth_month}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : "ทุกสมาชิก";
+}
+
+export function messageTitleFromBroadcast(broadcast: PortalBroadcast): string {
+  if (broadcast.bubble && typeof broadcast.bubble === "object") {
+    const title = broadcast.bubble.title?.trim();
+    if (title) return title;
+  }
+  if (typeof broadcast.message_text === "string" && broadcast.message_text.trim()) {
+    return broadcast.message_text.trim();
+  }
+  return broadcast.name;
+}
+
+/** Prefer scheduled_at display; fall back to create_date. */
+export function broadcastScheduleDisplayValue(
+  broadcast: PortalBroadcast,
+): string | false | null | undefined {
+  if (broadcast.scheduled_at) return broadcast.scheduled_at;
+  return broadcast.create_date;
+}
+
+export { toDatetimeLocalValue };
 
 export const inputClassName =
   "w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-brown-100";

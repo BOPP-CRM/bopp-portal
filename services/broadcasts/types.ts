@@ -1,8 +1,11 @@
 export type BroadcastState =
   | "draft"
+  | "scheduled"
   | "pending"
   | "running"
   | "done"
+  | "sent"
+  | "completed"
   | "failed"
   | "cancelled";
 
@@ -125,6 +128,17 @@ export type CreateBroadcastRequest = {
   point_value?: number;
   point_currency_id?: number;
   point_note?: string;
+  /** ISO-8601 with offset, e.g. `2025-12-15T10:00:00+07:00` (first / only send time). */
+  scheduled_at?: string | null;
+  /** One or more ISO-8601 `+07:00` send times for queued schedules. */
+  scheduled_times?: string[];
+};
+
+export type UpdateBroadcastRequest = {
+  scheduled_at?: string | null;
+  name?: string;
+  dry_run?: boolean;
+  send_line?: boolean;
 };
 
 export type BroadcastFilterSummary = {
@@ -204,6 +218,9 @@ export type PortalBroadcast = {
   last_error?: string | false;
   started_at?: string | false;
   finished_at?: string | false;
+  /** ISO-8601 scheduled send time (Bangkok offset when set from portal). */
+  scheduled_at?: string | false | null;
+  scheduled_times?: string[] | false | null;
   create_date: string;
   created_by?: BroadcastCreatedBy | false;
   recipients?: BroadcastRecipient[];
@@ -242,6 +259,8 @@ export type BroadcastListParams = {
   source?: string;
   limit?: number;
   offset?: number;
+  /** Filter by state, e.g. `scheduled`, `cancelled`, or comma-separated values. */
+  state?: string;
 };
 
 export type BroadcastDetailParams = {

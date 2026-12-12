@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import AudienceFilters from "@/components/broadcasts/AudienceFilters";
+import AudienceFilters, {
+  getInitialVisibleConditions,
+} from "@/components/broadcasts/AudienceFilters";
 import BubbleMessageForm from "@/components/broadcasts/BubbleMessageForm";
 import LineBubblePreview from "@/components/broadcasts/LineBubblePreview";
 import RewardSelector from "@/components/broadcasts/RewardSelector";
@@ -9,16 +11,21 @@ import {
   BUBBLE_TEMPLATES,
   buildApiFilters,
   buildBubblePayload,
+  buildFilterSummaryChips,
   buildRewardPayload,
+  clearFilterChip,
   createDefaultComposerState,
   createDefaultBubble,
+  createDefaultFiltersForm,
   formatCouponRewardLabel,
   formatPointsRewardLabel,
   isInvalidHeroImageUrl,
   partnerCanBroadcast,
   pickDefaultRewardCta,
   type BroadcastComposerState,
+  type BroadcastWizardStep,
   type BubbleTemplate,
+  type ExtraConditionKey,
   type RewardMode,
 } from "@/components/broadcasts/broadcastShared";
 import dialog from "@/components/util/dialog";
@@ -38,9 +45,14 @@ import { getCurrencies } from "@/services/currencies/currencies";
 import type { PortalCurrency } from "@/services/currencies/types";
 import { getTiers } from "@/services/tiers/tiers";
 import type { PortalTier } from "@/services/tiers/types";
-import { formatDateTimeDisplay } from "@/utils/datetime";
+import {
+  formatDateTimeDisplay,
+  getThaiDatetimeLocalValue,
+  toBangkokIsoDateTime,
+} from "@/utils/datetime";
 import { handleError } from "@/utils/errors";
 import { formatNumber } from "@/utils/format";
+import { Check, Plus, X } from "lucide-react";
 
 const LINE_NOT_CONNECTED_PATTERNS = [
   "line_channel_access_token_required",
@@ -67,11 +79,7 @@ function extractErrorCode(error: unknown): string | undefined {
     return (error as { raw?: { response?: { data?: { error?: string } } } })
       .raw?.response?.data?.error;
   }
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "response" in error
-  ) {
+  if (typeof error === "object" && error !== null && "response" in error) {
     return (error as { response?: { data?: { error?: string } } }).response
       ?.data?.error;
   }
@@ -86,7 +94,6 @@ function friendlyBroadcastError(
   const errorCode = extractErrorCode(appError.raw ?? error);
 
   if (isLineNotConnectedError(appError.message, errorCode)) {
-    // Never show a false "not connected" warning when partner.can_broadcast is true.
     if (canBroadcast) {
       return "ส่งไม่สำเร็จ กรุณาลองใหม่อีกครั้ง";
     }
@@ -95,6 +102,12 @@ function friendlyBroadcastError(
   return appError.message;
 }
 
+type WizardStepDef = {
+  id: BroadcastWizardStep;
+  number: number;
+  label: string;
+};
+
 type BroadcastComposerProps = {
   partnerName?: string;
   memberIds?: number[];
@@ -102,23 +115,51 @@ type BroadcastComposerProps = {
   submitLabel?: string;
   onSuccess?: (broadcast: PortalBroadcast) => void;
   compact?: boolean;
+  initialState?: BroadcastComposerState;
+  initialStep?: BroadcastWizardStep;
+  initialVisibleConditions?: ExtraConditionKey[];
 };
 
 export default function BroadcastComposer({
   partnerName,
   memberIds,
   memberSummary,
-  submitLabel = "ส่ง Broadcast",
+  submitLabel,
   onSuccess,
   compact = false,
+  initialState,
+  initialStep,
+  initialVisibleConditions,
 }: BroadcastComposerProps) {
   const { me } = useApp();
   const canBroadcast = partnerCanBroadcast(me?.partner);
   const partnerRewardCta = me?.partner.default_reward_cta;
+  const isOneOnOne = Boolean(memberIds && memberIds.length > 0);
 
-  const [state, setState] = useState<BroadcastComposerState>(() =>
-    createDefaultComposerState(partnerName),
+  const wizardSteps = useMemo<WizardStepDef[]>(() => {
+    if (isOneOnOne) {
+      return [
+        { id: "message", number: 1, label: "ข้อความ" },
+        { id: "schedule", number: 2, label: "ส่งตอนไหน" },
+      ];
+    }
+    return [
+      { id: "audience", number: 1, label: "กลุ่มเป้าหมาย" },
+      { id: "message", number: 2, label: "ข้อความ" },
+      { id: "schedule", number: 3, label: "ส่งตอนไหน" },
+    ];
+  }, [isOneOnOne]);
+
+  const defaultStep = isOneOnOne ? "message" : "audience";
+  const resolvedInitialStep =
+    initialStep && wizardSteps.some((step) => step.id === initialStep)
+      ? initialStep
+      : defaultStep;
+
+  const [state, setState] = useState<BroadcastComposerState>(
+    () => initialState ?? createDefaultComposerState(partnerName),
   );
+  const [step, setStep] = useState<BroadcastWizardStep>(resolvedInitialStep);
   const [ctaManual, setCtaManual] = useState(false);
   const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
   const [tiers, setTiers] = useState<PortalTier[]>([]);
@@ -132,6 +173,18 @@ export default function BroadcastComposer({
   const [resourcesError, setResourcesError] = useState<string | null>(null);
   const [previewRewardCta, setPreviewRewardCta] =
     useState<DefaultRewardCtaMap | null>(null);
+  const [visibleConditions, setVisibleConditions] = useState<
+    ExtraConditionKey[]
+  >(
+    () =>
+      initialVisibleConditions ??
+      getInitialVisibleConditions(
+        (initialState ?? createDefaultComposerState(partnerName)).filters,
+      ),
+  );
+  const [scheduleDraft, setScheduleDraft] = useState(() =>
+    getThaiDatetimeLocalValue(),
+  );
   const rewardCtaMap = previewRewardCta ?? partnerRewardCta ?? null;
 
   useEffect(() => {
@@ -155,6 +208,7 @@ export default function BroadcastComposer({
             pointCurrencyId: prev.pointCurrencyId || defaultCurrency.id,
           }));
         }
+        setResourcesError(null);
       } catch (error) {
         if (!cancelled) {
           setResourcesError(handleError(error).message);
@@ -180,13 +234,13 @@ export default function BroadcastComposer({
         selectedCoupon.currency_name,
       );
     }
-    if (state.rewardMode === "points" && state.pointValue) {
-      const currency =
-        currencies.find((item) => item.id === state.pointCurrencyId)?.name ??
-        "Points";
-      return formatPointsRewardLabel(state.pointValue, currency);
+    if (state.rewardMode === "points") {
+      const currency = currencies.find(
+        (item) => item.id === state.pointCurrencyId,
+      );
+      return formatPointsRewardLabel(state.pointValue, currency?.name);
     }
-    return null;
+    return "";
   }, [
     currencies,
     selectedCoupon,
@@ -206,6 +260,15 @@ export default function BroadcastComposer({
       state.bubble.cta_url?.trim() === autoCta.cta_url,
   );
 
+  const filterSummaryChips = useMemo(
+    () =>
+      buildFilterSummaryChips(state.filters, {
+        tiers,
+        currencies,
+      }),
+    [state.filters, tiers, currencies],
+  );
+
   const patchState = (patch: Partial<BroadcastComposerState>) => {
     setState((prev) => ({ ...prev, ...patch }));
   };
@@ -220,10 +283,7 @@ export default function BroadcastComposer({
     const next = { ...bubble };
     if (mode === "none") {
       const previousAuto = pickDefaultRewardCta(map, state.rewardMode);
-      if (
-        previousAuto &&
-        next.cta_url?.trim() === previousAuto.cta_url
-      ) {
+      if (previousAuto && next.cta_url?.trim() === previousAuto.cta_url) {
         next.cta_url = "";
         if (next.cta_label?.trim() === previousAuto.cta_label) {
           next.cta_label = "เปิดเลย";
@@ -253,7 +313,6 @@ export default function BroadcastComposer({
     const baseBubble = {
       ...createDefaultBubble(partnerName),
       ...template.bubble,
-      // Never prefill header from partner name; templates may set it explicitly.
       header_text: template.bubble.header_text?.trim() || "",
     };
     const withCta = applyRewardCta(
@@ -310,6 +369,37 @@ export default function BroadcastComposer({
     }
   };
 
+  const clearSummaryChip = (chipId: string) => {
+    patchState({ filters: clearFilterChip(state.filters, chipId) });
+    if (chipId.startsWith("extra:")) {
+      const key = chipId.slice("extra:".length) as ExtraConditionKey;
+      setVisibleConditions((prev) => prev.filter((item) => item !== key));
+    }
+    setPreview(null);
+  };
+
+  const clearAllFilters = () => {
+    patchState({ filters: createDefaultFiltersForm() });
+    setVisibleConditions([]);
+    setPreview(null);
+  };
+
+  const addScheduledTime = () => {
+    const trimmed = scheduleDraft.trim();
+    if (!trimmed) return;
+    if (state.scheduledLocalTimes.includes(trimmed)) return;
+    patchState({
+      scheduleMode: "later",
+      scheduledLocalTimes: [...state.scheduledLocalTimes, trimmed].sort(),
+    });
+    setScheduleDraft(getThaiDatetimeLocalValue());
+  };
+
+  const removeScheduledTime = (value: string) => {
+    const next = state.scheduledLocalTimes.filter((item) => item !== value);
+    patchState({ scheduledLocalTimes: next });
+  };
+
   const validateBeforeSend = (): string | null => {
     if (!state.name.trim()) return "กรุณาระบุชื่อ Broadcast";
     if (state.messageType === "bubble") {
@@ -318,7 +408,6 @@ export default function BroadcastComposer({
       if (ctaUrl && !ctaUrl.startsWith("https://")) {
         return "CTA URL ต้องขึ้นต้นด้วย https://";
       }
-      // Hero is optional — only validate https when a non-empty URL is present.
       if (isInvalidHeroImageUrl(state.bubble.hero_image_url)) {
         return "รูป Hero ต้องเป็น URL แบบ https";
       }
@@ -335,6 +424,15 @@ export default function BroadcastComposer({
       const value = Number(state.pointValue);
       if (!value || value <= 0) return "กรุณาระบุจำนวน Point ที่ถูกต้อง";
       if (state.pointCurrencyId <= 0) return "กรุณาเลือกสกุล Point";
+    }
+    if (state.scheduleMode === "later") {
+      if (state.scheduledLocalTimes.length === 0) {
+        return "กรุณาเพิ่มเวลารอบส่งล่วงหน้าอย่างน้อย 1 รอบ";
+      }
+      const invalid = state.scheduledLocalTimes.some(
+        (value) => !toBangkokIsoDateTime(value),
+      );
+      if (invalid) return "รูปแบบวันเวลาส่งล่วงหน้าไม่ถูกต้อง";
     }
     return null;
   };
@@ -376,10 +474,7 @@ export default function BroadcastComposer({
       return;
     }
 
-    if (
-      latestPreview.coupon_pool &&
-      !latestPreview.coupon_pool.sufficient
-    ) {
+    if (latestPreview.coupon_pool && !latestPreview.coupon_pool.sufficient) {
       setSubmitError(
         `Coupon ไม่พอ: เหลือ ${latestPreview.coupon_pool.available} โค้ด แต่มีสมาชิก ${latestPreview.count} คน`,
       );
@@ -394,12 +489,23 @@ export default function BroadcastComposer({
           ? `จะแจก Point ให้เฉพาะ ${formatNumber(latestPreview.count)} สมาชิกที่ตรงเงื่อนไข`
           : "ไม่มีการแจกของรางวัล";
 
+    const scheduleNotice =
+      state.scheduleMode === "later"
+        ? `ตั้งเวลาส่งล่วงหน้า ${state.scheduledLocalTimes.length} รอบ`
+        : "ส่งทันที";
+
     const result = await dialog.fire({
-      title: state.dryRun ? "ยืนยันทดสอบส่ง?" : "ยืนยันส่ง Broadcast?",
+      title:
+        state.scheduleMode === "later"
+          ? "ยืนยันตั้งเวลาส่ง Broadcast?"
+          : state.dryRun
+            ? "ยืนยันทดสอบส่ง?"
+            : "ยืนยันส่ง Broadcast?",
       description: (
         <div className="space-y-2 text-left text-sm text-gray-100">
           <p>
-            ชื่อ: <span className="font-medium text-defualt-text">{state.name}</span>
+            ชื่อ:{" "}
+            <span className="font-medium text-defualt-text">{state.name}</span>
           </p>
           <p>
             จำนวนผู้รับ:{" "}
@@ -408,6 +514,7 @@ export default function BroadcastComposer({
             </span>
           </p>
           <p>{rewardNotice}</p>
+          <p>{scheduleNotice}</p>
           {state.dryRun ? (
             <p className="text-brown-100">
               โหมดทดสอบ: จะไม่ส่ง LINE และไม่มอบของรางวัลจริง
@@ -415,7 +522,12 @@ export default function BroadcastComposer({
           ) : null}
         </div>
       ),
-      confirmText: state.dryRun ? "ทดสอบส่ง" : "ส่งเลย",
+      confirmText:
+        state.scheduleMode === "later"
+          ? "ตั้งเวลาส่ง"
+          : state.dryRun
+            ? "ทดสอบส่ง"
+            : "ส่งเลย",
       cancelText: "ยกเลิก",
       confirmVariant: "primary",
     });
@@ -425,6 +537,13 @@ export default function BroadcastComposer({
     setIsSubmitting(true);
     try {
       const payloadBubble = buildBubblePayload(state.bubble);
+      const scheduledTimes =
+        state.scheduleMode === "later"
+          ? state.scheduledLocalTimes
+              .map((value) => toBangkokIsoDateTime(value))
+              .filter(Boolean)
+          : [];
+
       const broadcast = await createBroadcast({
         name: state.name.trim(),
         dry_run: state.dryRun,
@@ -437,18 +556,62 @@ export default function BroadcastComposer({
         bubble: state.messageType === "bubble" ? payloadBubble : undefined,
         filters: buildApiFilters(state.filters, memberIds),
         reward,
+        ...(scheduledTimes.length > 0
+          ? {
+              scheduled_at: scheduledTimes[0],
+              scheduled_times: scheduledTimes,
+            }
+          : {}),
       });
       onSuccess?.(broadcast);
       setState(createDefaultComposerState(partnerName));
+      setVisibleConditions([]);
       setCtaManual(false);
       setActiveTemplateId(null);
       setPreview(null);
+      setStep(defaultStep);
+      setScheduleDraft(getThaiDatetimeLocalValue());
     } catch (error) {
       setSubmitError(friendlyBroadcastError(error, canBroadcast));
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const goNextFromAudience = () => setStep("message");
+  const goNextFromMessage = () => {
+    setSubmitError(null);
+    const error = validateBeforeSend();
+    // Allow moving to schedule even if schedule validation fails; only block on message/reward.
+    if (
+      error &&
+      !error.includes("ล่วงหน้า") &&
+      !error.includes("วันเวลาส่ง")
+    ) {
+      setSubmitError(error);
+      return;
+    }
+    setStep("schedule");
+  };
+
+  const rewardSummaryText = (() => {
+    if (state.rewardMode === "coupon" && selectedCoupon) {
+      return `Coupon: ${selectedCoupon.name}`;
+    }
+    if (state.rewardMode === "points") {
+      const currency = currencies.find(
+        (item) => item.id === state.pointCurrencyId,
+      );
+      return `Point: ${state.pointValue || "-"} ${currency?.name || ""}`.trim();
+    }
+    return "ไม่มีของรางวัล";
+  })();
+
+  const resolvedSubmitLabel =
+    submitLabel ??
+    (state.scheduleMode === "later"
+      ? `ตั้งเวลาส่งล่วงหน้า (${state.scheduledLocalTimes.length || 0} รอบ)`
+      : "ส่ง Broadcast ทันที");
 
   const advancedToggles = (
     <div className="flex flex-wrap gap-4">
@@ -473,12 +636,39 @@ export default function BroadcastComposer({
     </div>
   );
 
-  // 1-on-1 composer (member detail modal) already shows the selected member card.
-  const isOneOnOne = Boolean(memberIds && memberIds.length > 0);
+  const livePreview = (
+    <aside
+      className={
+        compact
+          ? "lg:sticky lg:top-4 lg:self-start"
+          : "xl:sticky xl:top-4 xl:self-start"
+      }
+    >
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-base font-semibold text-defualt-text">
+          Live Preview
+        </h3>
+        <span className="text-xs text-gray-100">อัปเดตตามที่กรอก</span>
+      </div>
+      <LineBubblePreview
+        bubble={state.bubble}
+        messageType={state.messageType}
+        messageText={state.messageText}
+        rewardMode={state.rewardMode}
+        rewardLabel={rewardLabel}
+        partnerName={partnerName}
+      />
+      <p className="mt-3 text-xs text-gray-100">
+        ตัวอย่างข้อความจริงที่จะส่งใน LINE
+      </p>
+    </aside>
+  );
 
   const layoutClass = compact
     ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,300px)]"
     : "grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]";
+
+  const stepIndex = wizardSteps.findIndex((item) => item.id === step);
 
   return (
     <div className={compact ? "space-y-5" : "space-y-6"}>
@@ -490,7 +680,53 @@ export default function BroadcastComposer({
         </div>
       ) : null}
 
-      {!isOneOnOne ? (
+      <nav
+        aria-label="ขั้นตอนสร้าง Broadcast"
+        className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm"
+      >
+        <ol className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-1">
+          {wizardSteps.map((item, index) => {
+            const active = item.id === step;
+            const completed = index < stepIndex;
+            return (
+              <li key={item.id} className="flex min-w-0 flex-1 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubmitError(null);
+                    setStep(item.id);
+                  }}
+                  className={`flex w-full cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-left transition ${
+                    active
+                      ? "bg-brown-yellow-5 text-brown-100"
+                      : "text-defualt-text hover:bg-gray-10"
+                  }`}
+                >
+                  <span
+                    className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                      active
+                        ? "bg-brown-100 text-white"
+                        : completed
+                          ? "bg-emerald-600 text-white"
+                          : "border border-gray-200 bg-white text-gray-100"
+                    }`}
+                  >
+                    {completed ? <Check className="size-3.5" /> : item.number}
+                  </span>
+                  <span className="truncate text-sm font-medium">
+                    {item.number}. {item.label}
+                  </span>
+                </button>
+                {index < wizardSteps.length - 1 ? (
+                  <span className="hidden text-gray-100 sm:inline">→</span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      {step === "audience" && !isOneOnOne ? (
         <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
           <h3 className="text-base font-semibold text-defualt-text">
             กลุ่มเป้าหมาย
@@ -505,8 +741,37 @@ export default function BroadcastComposer({
               tiers={tiers}
               currencies={currencies}
               lockedMemberIds={memberIds}
+              visibleConditions={visibleConditions}
+              onVisibleConditionsChange={setVisibleConditions}
             />
           </div>
+
+          {filterSummaryChips.length > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {filterSummaryChips.map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => clearSummaryChip(chip.id)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-gray-200 bg-gray-10 px-2.5 py-1 text-xs font-medium text-defualt-text transition hover:border-brown-100 hover:bg-brown-yellow-5"
+                  aria-label={`ล้างตัวกรอง ${chip.label}`}
+                >
+                  <span>{chip.label}</span>
+                  <X className="size-3.5 shrink-0 text-gray-100" />
+                </button>
+              ))}
+              {filterSummaryChips.length >= 2 ? (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="cursor-pointer text-xs font-medium text-brown-100 hover:underline"
+                >
+                  ล้างตัวกรองทั้งหมด
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -577,131 +842,317 @@ export default function BroadcastComposer({
               </table>
             </div>
           ) : null}
+
+          <div className="mt-6 flex justify-end">
+            <button
+              type="button"
+              onClick={goNextFromAudience}
+              className="cursor-pointer rounded-4xl bg-brown-100 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brown-100/80"
+            >
+              ถัดไป: ข้อความ →
+            </button>
+          </div>
         </section>
       ) : null}
 
-      <div className={layoutClass}>
-        <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <div>
-            <h3 className="text-base font-semibold text-defualt-text">
-              ข้อความ LINE
-            </h3>
-            <p className="mt-1 text-xs text-gray-100">
-              เลือกเทมเพลตเพื่อเริ่มเร็ว หรือปรับแต่งเองด้านล่าง
-            </p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {BUBBLE_TEMPLATES.map((template) => {
-                const selected = activeTemplateId === template.id;
-                return (
-                  <button
-                    key={template.id}
-                    type="button"
-                    onClick={() => applyTemplate(template)}
-                    className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
-                      selected
-                        ? "border-brown-100 bg-brown-yellow-5"
-                        : "border-gray-200 bg-white hover:border-brown-100 hover:bg-gray-10"
-                    }`}
-                  >
-                    <p className="text-sm font-semibold text-defualt-text">
-                      {template.label}
-                    </p>
-                    <p className="mt-0.5 text-xs text-gray-100">
-                      {template.description}
-                    </p>
-                  </button>
-                );
-              })}
+      {step === "message" ? (
+        <div className={layoutClass}>
+          <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+            <div>
+              <h3 className="text-base font-semibold text-defualt-text">
+                ข้อความ
+              </h3>
+              <p className="mt-1 text-xs text-gray-100">
+                เลือกเทมเพลตเพื่อเริ่มเร็ว หรือปรับแต่งเองด้านล่าง
+              </p>
+              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                {BUBBLE_TEMPLATES.map((template) => {
+                  const selected = activeTemplateId === template.id;
+                  return (
+                    <button
+                      key={template.id}
+                      type="button"
+                      onClick={() => applyTemplate(template)}
+                      className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                        selected
+                          ? "border-brown-100 bg-brown-yellow-5"
+                          : "border-gray-200 bg-white hover:border-brown-100 hover:bg-gray-10"
+                      }`}
+                    >
+                      <p className="text-sm font-semibold text-defualt-text">
+                        {template.label}
+                      </p>
+                      <p className="mt-0.5 text-xs text-gray-100">
+                        {template.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          <RewardSelector
-            rewardMode={state.rewardMode}
-            onRewardModeChange={handleRewardModeChange}
-            coupons={coupons}
-            currencies={currencies}
-            couponId={state.couponId}
-            onCouponIdChange={(couponId) => {
-              patchState({ couponId });
-              setPreview(null);
-            }}
-            pointValue={state.pointValue}
-            onPointValueChange={(pointValue) => patchState({ pointValue })}
-            pointCurrencyId={state.pointCurrencyId}
-            onPointCurrencyIdChange={(pointCurrencyId) =>
-              patchState({ pointCurrencyId })
-            }
-            pointNote={state.pointNote}
-            onPointNoteChange={(pointNote) => patchState({ pointNote })}
-          />
+            <RewardSelector
+              rewardMode={state.rewardMode}
+              onRewardModeChange={handleRewardModeChange}
+              coupons={coupons}
+              currencies={currencies}
+              couponId={state.couponId}
+              onCouponIdChange={(couponId) => {
+                patchState({ couponId });
+                setPreview(null);
+              }}
+              pointValue={state.pointValue}
+              onPointValueChange={(pointValue) => patchState({ pointValue })}
+              pointCurrencyId={state.pointCurrencyId}
+              onPointCurrencyIdChange={(pointCurrencyId) =>
+                patchState({ pointCurrencyId })
+              }
+              pointNote={state.pointNote}
+              onPointNoteChange={(pointNote) => patchState({ pointNote })}
+            />
 
-          <BubbleMessageForm
-            name={state.name}
-            onNameChange={(name) => patchState({ name })}
-            messageType={state.messageType}
-            onMessageTypeChange={(messageType) => patchState({ messageType })}
-            messageText={state.messageText}
-            onMessageTextChange={(messageText) => patchState({ messageText })}
-            bubble={state.bubble}
-            onBubbleChange={(bubble) => {
-              patchState({ bubble });
-              setActiveTemplateId(null);
-            }}
-            couponImageHint={(() => {
-              if (state.rewardMode !== "coupon") return null;
-              const imageUrl =
-                typeof selectedCoupon?.image_url === "string"
-                  ? selectedCoupon.image_url.trim()
-                  : "";
-              return imageUrl.startsWith("https://") ? imageUrl : null;
-            })()}
-            rewardMode={state.rewardMode}
-            ctaAutoLinked={ctaAutoLinked}
-            onCtaManualEdit={() => setCtaManual(true)}
-            showAdvancedExtras
-            advancedExtras={advancedToggles}
-          />
+            <BubbleMessageForm
+              name={state.name}
+              onNameChange={(name) => patchState({ name })}
+              messageType={state.messageType}
+              onMessageTypeChange={(messageType) =>
+                patchState({ messageType })
+              }
+              messageText={state.messageText}
+              onMessageTextChange={(messageText) =>
+                patchState({ messageText })
+              }
+              bubble={state.bubble}
+              onBubbleChange={(bubble) => {
+                patchState({ bubble });
+                setActiveTemplateId(null);
+              }}
+              couponImageHint={(() => {
+                if (state.rewardMode !== "coupon") return null;
+                const imageUrl =
+                  typeof selectedCoupon?.image_url === "string"
+                    ? selectedCoupon.image_url.trim()
+                    : "";
+                return imageUrl.startsWith("https://") ? imageUrl : null;
+              })()}
+              rewardMode={state.rewardMode}
+              ctaAutoLinked={ctaAutoLinked}
+              onCtaManualEdit={() => setCtaManual(true)}
+              showAdvancedExtras
+              advancedExtras={advancedToggles}
+            />
 
-          {submitError ? (
-            <p className="text-sm text-red-100">{submitError}</p>
-          ) : null}
+            {submitError && step === "message" ? (
+              <p className="text-sm text-red-100">{submitError}</p>
+            ) : null}
 
-          <button
-            type="button"
-            disabled={isSubmitting || previewLoading}
-            onClick={() => void handleSubmit()}
-            className="cursor-pointer rounded-4xl bg-brown-100 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brown-100/80 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {isSubmitting ? "กำลังส่ง..." : submitLabel}
-          </button>
-        </section>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {!isOneOnOne ? (
+                <button
+                  type="button"
+                  onClick={() => setStep("audience")}
+                  className="cursor-pointer rounded-4xl border border-gray-200 px-4 py-2 text-sm font-medium text-defualt-text transition hover:bg-gray-10"
+                >
+                  ← กลับไปกลุ่มเป้าหมาย
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={goNextFromMessage}
+                className="cursor-pointer rounded-4xl bg-brown-100 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brown-100/80"
+              >
+                ถัดไป: ส่งตอนไหน →
+              </button>
+            </div>
+          </section>
+          {livePreview}
+        </div>
+      ) : null}
 
-        <aside
-          className={
-            compact
-              ? "lg:sticky lg:top-4 lg:self-start"
-              : "xl:sticky xl:top-4 xl:self-start"
-          }
-        >
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-defualt-text">
-              Live Preview
-            </h3>
-            <span className="text-xs text-gray-100">อัปเดตตามที่กรอก</span>
-          </div>
-          <LineBubblePreview
-            bubble={state.bubble}
-            messageType={state.messageType}
-            messageText={state.messageText}
-            rewardMode={state.rewardMode}
-            rewardLabel={rewardLabel}
-            partnerName={partnerName}
-          />
-          <p className="mt-3 text-xs text-gray-100">
-            ตัวอย่างข้อความจริงที่จะส่งใน LINE
-          </p>
-        </aside>
-      </div>
+      {step === "schedule" ? (
+        <div className={layoutClass}>
+          <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+            <div>
+              <h3 className="text-base font-semibold text-defualt-text">
+                ส่งตอนไหน
+              </h3>
+              <p className="mt-1 text-xs text-gray-100">
+                เลือกส่งทันที หรือตั้งเวลาส่งล่วงหน้าหลายรอบ (เวลาไทย UTC+7)
+              </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() =>
+                  patchState({ scheduleMode: "now", scheduledLocalTimes: [] })
+                }
+                className={`cursor-pointer rounded-2xl border px-4 py-4 text-left transition ${
+                  state.scheduleMode === "now"
+                    ? "border-brown-100 bg-brown-yellow-5"
+                    : "border-gray-200 bg-white hover:border-brown-100"
+                }`}
+              >
+                <p className="text-sm font-semibold text-defualt-text">
+                  ส่งทันที
+                </p>
+                <p className="mt-1 text-xs text-gray-100">
+                  ส่ง Broadcast ให้สมาชิกที่ตรงเงื่อนไขทันทีหลังยืนยัน
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => patchState({ scheduleMode: "later" })}
+                className={`cursor-pointer rounded-2xl border px-4 py-4 text-left transition ${
+                  state.scheduleMode === "later"
+                    ? "border-brown-100 bg-brown-yellow-5"
+                    : "border-gray-200 bg-white hover:border-brown-100"
+                }`}
+              >
+                <p className="text-sm font-semibold text-defualt-text">
+                  ตั้งเวลาส่งล่วงหน้า
+                </p>
+                <p className="mt-1 text-xs text-gray-100">
+                  จัดคิวหลายรอบ เช่น 15 / 20 / 25 ธ.ค. เวลา 10:00
+                </p>
+              </button>
+            </div>
+
+            {state.scheduleMode === "later" ? (
+              <div className="space-y-3 rounded-2xl border border-gray-200 bg-gray-10/50 p-4">
+                <label className="block text-sm font-medium text-defualt-text">
+                  เลือกวันและเวลา (Asia/Bangkok)
+                </label>
+                <div className="flex flex-wrap items-end gap-2">
+                  <input
+                    type="datetime-local"
+                    value={scheduleDraft}
+                    onChange={(event) => setScheduleDraft(event.target.value)}
+                    className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-brown-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={addScheduledTime}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-dashed border-brown-100 px-3 py-2 text-xs font-medium text-brown-100 transition hover:bg-brown-yellow-5"
+                  >
+                    <Plus className="size-3.5" />
+                    เพิ่มรอบส่งล่วงหน้า
+                  </button>
+                </div>
+                {state.scheduledLocalTimes.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {state.scheduledLocalTimes.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => removeScheduledTime(value)}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-defualt-text transition hover:border-brown-100"
+                        aria-label={`ลบรอบส่ง ${value}`}
+                      >
+                        <span>{formatDateTimeDisplay(`${value}:00+07:00`)}</span>
+                        <X className="size-3.5 text-gray-100" />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-100">
+                    ยังไม่มีรอบส่ง — กด “เพิ่มรอบส่งล่วงหน้า” เพื่อคิวเวลา
+                  </p>
+                )}
+              </div>
+            ) : null}
+
+            <div className="rounded-2xl border border-gray-200 bg-white p-4">
+              <h4 className="text-sm font-semibold text-defualt-text">
+                สรุปก่อนส่ง
+              </h4>
+              <dl className="mt-3 space-y-3 text-sm">
+                <div>
+                  <dt className="text-xs text-gray-100">กลุ่มเป้าหมาย</dt>
+                  <dd className="mt-1.5">
+                    {isOneOnOne ? (
+                      <span className="text-defualt-text">
+                        สมาชิกที่เลือกไว้ ({memberIds?.length ?? 0} คน)
+                      </span>
+                    ) : filterSummaryChips.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {filterSummaryChips.map((chip) => (
+                          <span
+                            key={chip.id}
+                            className="rounded-4xl border border-gray-200 bg-gray-10 px-2.5 py-1 text-xs text-defualt-text"
+                          >
+                            {chip.label}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="text-defualt-text">ทุกสมาชิก</span>
+                    )}
+                    {preview ? (
+                      <p className="mt-1.5 text-xs text-gray-100">
+                        ประมาณการ{" "}
+                        <span className="font-medium text-brown-100">
+                          {formatNumber(preview.count)}
+                        </span>{" "}
+                        คน
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-xs text-gray-100">
+                        ยังไม่ได้ Preview จำนวนสมาชิก
+                      </p>
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-gray-100">ของรางวัล</dt>
+                  <dd className="mt-1 font-medium text-defualt-text">
+                    {rewardSummaryText}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-gray-100">เวลาส่ง</dt>
+                  <dd className="mt-1 font-medium text-defualt-text">
+                    {state.scheduleMode === "now"
+                      ? "ส่งทันที"
+                      : state.scheduledLocalTimes.length > 0
+                        ? state.scheduledLocalTimes
+                            .map((value) =>
+                              formatDateTimeDisplay(`${value}:00+07:00`),
+                            )
+                            .join(" · ")
+                        : "ยังไม่ได้เลือกรอบส่ง"}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            {submitError ? (
+              <p className="text-sm text-red-100">{submitError}</p>
+            ) : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => setStep("message")}
+                className="cursor-pointer rounded-4xl border border-gray-200 px-4 py-2 text-sm font-medium text-defualt-text transition hover:bg-gray-10"
+              >
+                ← กลับไปข้อความ
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting || previewLoading}
+                onClick={() => void handleSubmit()}
+                className="cursor-pointer rounded-4xl bg-brown-100 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-brown-100/80 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSubmitting ? "กำลังส่ง..." : resolvedSubmitLabel}
+              </button>
+            </div>
+          </section>
+          {livePreview}
+        </div>
+      ) : null}
     </div>
   );
 }
