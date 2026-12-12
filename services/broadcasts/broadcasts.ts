@@ -10,6 +10,7 @@ import type {
   BroadcastUploadImageResponse,
   CreateBroadcastRequest,
   PortalBroadcast,
+  UpdateBroadcastRequest,
 } from "./types";
 
 const mutationConfig = { skipErrorAlert: true };
@@ -40,6 +41,7 @@ export const getBroadcasts = async (params: BroadcastListParams = {}) => {
         source: params.source,
         limit: params.limit ?? 20,
         offset: params.offset ?? 0,
+        state: params.state,
       },
     },
   );
@@ -79,6 +81,18 @@ export const cancelBroadcast = async (id: number) => {
   const res = await apiClient.client.post<BroadcastDetailResponse>(
     `/portal/broadcasts/${id}/cancel`,
     {},
+    mutationConfig,
+  );
+  return res.data.broadcast;
+};
+
+export const updateBroadcast = async (
+  id: number,
+  payload: UpdateBroadcastRequest,
+) => {
+  const res = await apiClient.client.patch<BroadcastDetailResponse>(
+    `/portal/broadcasts/${id}`,
+    payload,
     mutationConfig,
   );
   return res.data.broadcast;
