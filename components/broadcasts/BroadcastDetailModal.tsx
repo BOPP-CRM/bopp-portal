@@ -158,7 +158,7 @@ export default function BroadcastDetailModal({
                 </span>
                 {broadcast.dry_run ? (
                   <span className="rounded-full bg-gray-10 px-2.5 py-0.5 text-xs text-gray-100">
-                    Dry run
+                    ทดสอบส่ง
                   </span>
                 ) : null}
               </div>
@@ -205,7 +205,7 @@ export default function BroadcastDetailModal({
             <div className="grid gap-6 lg:grid-cols-2">
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-defualt-text">
-                  Filters ที่ใช้
+                  ตัวกรองที่ใช้
                 </h3>
                 <FilterSummary broadcast={broadcast} />
               </div>
@@ -232,7 +232,7 @@ export default function BroadcastDetailModal({
             <div>
               <div className="mb-3 flex items-center justify-between gap-3">
                 <h3 className="text-sm font-semibold text-defualt-text">
-                  Recipients ({formatNumber(recipientsTotal)})
+                  ผู้รับ ({formatNumber(recipientsTotal)})
                 </h3>
                 <div className="flex gap-2">
                   <button
@@ -332,14 +332,14 @@ function Stat({ label, value }: { label: string; value: string }) {
 function FilterSummary({ broadcast }: { broadcast: PortalBroadcast }) {
   const filters = broadcast.filters;
   if (!filters) {
-    return <p className="text-sm text-gray-100">ไม่มีข้อมูล filters</p>;
+    return <p className="text-sm text-gray-100">ไม่มีข้อมูลตัวกรอง</p>;
   }
 
   const rows: { label: string; value: string }[] = [];
   if (filters.member_ids && filters.member_ids.length > 0) {
     rows.push({
-      label: "Member IDs",
-      value: filters.member_ids.join(", "),
+      label: "สมาชิกที่เลือก",
+      value: `${filters.member_ids.length} คน`,
     });
   }
   if (filters.tiers && filters.tiers.length > 0) {
@@ -350,8 +350,14 @@ function FilterSummary({ broadcast }: { broadcast: PortalBroadcast }) {
   }
   if (filters.inactive_days) {
     rows.push({
-      label: "Inactive days",
-      value: String(filters.inactive_days),
+      label: "ไม่ได้ใช้งานเกิน",
+      value: `${filters.inactive_days} วัน`,
+    });
+  }
+  if (filters.last_active_from || filters.last_active_to) {
+    rows.push({
+      label: "Last active",
+      value: `${filters.last_active_from || "-"} → ${filters.last_active_to || "-"}`,
     });
   }
   if (filters.gender && filters.gender !== "any") {
@@ -370,12 +376,6 @@ function FilterSummary({ broadcast }: { broadcast: PortalBroadcast }) {
     rows.push({
       label: "สมัคร",
       value: `${filters.signup_from || "-"} → ${filters.signup_to || "-"}`,
-    });
-  }
-  if (filters.last_active_definition) {
-    rows.push({
-      label: "Last active def.",
-      value: filters.last_active_definition,
     });
   }
 

@@ -54,6 +54,20 @@ export function formatDateTime(value: string | false | null | undefined) {
   return `${year}-${month}-${day} ${hour}:${minute}`;
 }
 
+/** Bangkok display for shop owners: `dd/mm/yyyy HH:mm`, or `-` when missing. */
+export function formatDateTimeDisplay(
+  value: string | false | null | undefined,
+) {
+  const date = parseApiDate(value);
+  if (!date) return "-";
+
+  const { year, month, day, hour, minute } = formatDateInTimezone(
+    date,
+    THAI_TIMEZONE,
+  );
+  return `${day}/${month}/${year} ${hour}:${minute}`;
+}
+
 export function toDatetimeLocalValue(value: string | false | null | undefined) {
   const date = parseApiDate(value);
   if (!date) return "";
@@ -87,6 +101,20 @@ export function toApiDateTime(value: string) {
 export function getThaiDateInputValue(date = new Date()) {
   const { year, month, day } = formatDateInTimezone(date, THAI_TIMEZONE);
   return `${year}-${month}-${day}`;
+}
+
+/** Bangkok calendar date N days before today, as `YYYY-MM-DD` for `<input type="date">`. */
+export function getThaiDateDaysAgo(days: number, date = new Date()) {
+  const today = getThaiDateInputValue(date);
+  const match = today.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const cutoff = new Date(Date.UTC(year, month - 1, day - days));
+
+  return `${cutoff.getUTCFullYear()}-${pad(cutoff.getUTCMonth() + 1)}-${pad(cutoff.getUTCDate())}`;
 }
 
 export function toApiDateStartFromDateInput(date: string) {

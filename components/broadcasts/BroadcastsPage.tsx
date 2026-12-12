@@ -37,8 +37,7 @@ export default function BroadcastsPage() {
             ยังไม่พร้อมใช้งาน Broadcast
           </h2>
           <p className="mx-auto mt-2 max-w-lg text-sm text-gray-100">
-            ต้องตั้งค่า LINE Channel Access Token ของ Partner ก่อน จึงจะส่ง
-            Broadcast ผ่าน Messaging API ได้
+            ต้องเชื่อมต่อ LINE ของร้านก่อน จึงจะส่ง Broadcast ได้
           </p>
           <Link
             href="/dashboard/connections"
@@ -81,7 +80,7 @@ export default function BroadcastsPage() {
           onSuccess={(broadcast) => {
             setSuccessMessage(
               broadcast.dry_run
-                ? `สร้าง Dry run “${broadcast.name}” แล้ว`
+                ? `สร้างการทดสอบส่ง “${broadcast.name}” แล้ว`
                 : `สร้าง Broadcast “${broadcast.name}” แล้ว ระบบกำลังส่ง`,
             );
             setHistoryRefreshKey((key) => key + 1);

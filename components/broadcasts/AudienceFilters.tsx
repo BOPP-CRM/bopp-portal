@@ -1,10 +1,11 @@
 "use client";
 
-import { ChevronDown, Info } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import Select from "@/components/util/Select";
 import type { PortalCurrency } from "@/services/currencies/types";
 import type { PortalTier } from "@/services/tiers/types";
+import { getThaiDateDaysAgo } from "@/utils/datetime";
 import {
   BIRTH_MONTH_OPTIONS,
   GENDER_OPTIONS,
@@ -20,7 +21,6 @@ type AudienceFiltersProps = {
   onChange: (next: BroadcastFiltersForm) => void;
   tiers: PortalTier[];
   currencies: PortalCurrency[];
-  lastActiveDefinition?: string | null;
   lockedMemberIds?: number[];
 };
 
@@ -29,7 +29,6 @@ export default function AudienceFilters({
   onChange,
   tiers,
   currencies,
-  lastActiveDefinition,
   lockedMemberIds,
 }: AudienceFiltersProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -70,20 +69,9 @@ export default function AudienceFilters({
   return (
     <div className="space-y-4">
       <div>
-        <div className="mb-2 flex items-center gap-2">
-          <label className="text-sm font-medium text-defualt-text">
-            Last active / ไม่ได้ใช้งาน
-          </label>
-          {lastActiveDefinition ? (
-            <span
-              className="inline-flex items-center gap-1 text-xs text-gray-100"
-              title={lastActiveDefinition}
-            >
-              <Info className="size-3.5" />
-              คำนิยาม backend
-            </span>
-          ) : null}
-        </div>
+        <label className="mb-2 block text-sm font-medium text-defualt-text">
+          Last active / ไม่ได้ใช้งาน
+        </label>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -113,8 +101,9 @@ export default function AudienceFilters({
                 onChange({
                   ...value,
                   inactiveDays: preset.value,
+                  // inactive > N days => last_active <= today - N (Bangkok)
                   lastActiveFrom: "",
-                  lastActiveTo: "",
+                  lastActiveTo: getThaiDateDaysAgo(preset.value),
                 })
               }
               className={`cursor-pointer rounded-4xl px-3 py-1.5 text-xs font-medium transition ${
@@ -127,11 +116,6 @@ export default function AudienceFilters({
             </button>
           ))}
         </div>
-        {lastActiveDefinition ? (
-          <p className="mt-2 text-xs text-gray-100">
-            last_active = {lastActiveDefinition}
-          </p>
-        ) : null}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -140,7 +124,6 @@ export default function AudienceFilters({
           <input
             type="date"
             value={value.lastActiveFrom}
-            disabled={value.inactiveDays > 0}
             onChange={(event) =>
               onChange({
                 ...value,
@@ -156,7 +139,6 @@ export default function AudienceFilters({
           <input
             type="date"
             value={value.lastActiveTo}
-            disabled={value.inactiveDays > 0}
             onChange={(event) =>
               onChange({
                 ...value,
