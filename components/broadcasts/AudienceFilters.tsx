@@ -15,6 +15,7 @@ import {
   RANGE_OPERATOR_OPTIONS,
   VERIFIED_CONDITION_OPTIONS,
   clearExtraCondition,
+  extraConditionHasValue,
   inferDateOperator,
   inferRangeOperator,
   inputClassName,
@@ -50,39 +51,11 @@ function pillClassName(selected: boolean): string {
   }`;
 }
 
-function conditionHasValue(
-  form: BroadcastFiltersForm,
-  key: ExtraConditionKey,
-): boolean {
-  switch (key) {
-    case "points":
-      return (
-        form.pointsCurrencyId > 0 ||
-        form.pointsMin.trim() !== "" ||
-        form.pointsMax.trim() !== ""
-      );
-    case "birthMonth":
-      return form.birthMonth > 0;
-    case "age":
-      return form.ageMin.trim() !== "" || form.ageMax.trim() !== "";
-    case "gender":
-      return form.gender !== "any";
-    case "signup":
-      return Boolean(form.signupFrom || form.signupTo);
-    case "phoneVerified":
-      return form.phoneVerified !== "any";
-    case "emailVerified":
-      return form.emailVerified !== "any";
-    default:
-      return false;
-  }
-}
-
 export function getInitialVisibleConditions(
   form: BroadcastFiltersForm,
 ): ExtraConditionKey[] {
   return EXTRA_CONDITION_OPTIONS.map((option) => option.key).filter((key) =>
-    conditionHasValue(form, key),
+    extraConditionHasValue(form, key),
   );
 }
 

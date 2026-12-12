@@ -264,18 +264,9 @@ export type FilterSummaryChip = {
   label: string;
 };
 
-function birthMonthShortLabel(month: number): string {
-  return (
-    BIRTH_MONTH_SHORT_OPTIONS.find((option) => option.value === month)?.label ??
-    String(month)
-  );
-}
-
 function genderLabel(gender: string): string {
-  return (
-    GENDER_CONDITION_OPTIONS.find((option) => option.value === gender)?.label ??
-    gender
-  );
+  const label = genderDisplayLabel(gender);
+  return label === "-" ? gender : label;
 }
 
 function verifiedLabel(value: "yes" | "no"): string {
@@ -295,6 +286,93 @@ export function hasActivePointsFilter(form: BroadcastFiltersForm): boolean {
     form.pointsCurrencyId > 0 &&
     (hasNumericValue(form.pointsMin) || hasNumericValue(form.pointsMax))
   );
+}
+
+/** True when an extra condition row currently has a meaningful filter value. */
+export function extraConditionHasValue(
+  form: BroadcastFiltersForm,
+  key: ExtraConditionKey,
+): boolean {
+  switch (key) {
+    case "points":
+      return (
+        form.pointsCurrencyId > 0 ||
+        form.pointsMin.trim() !== "" ||
+        form.pointsMax.trim() !== ""
+      );
+    case "birthMonth":
+      return form.birthMonth > 0;
+    case "age":
+      return form.ageMin.trim() !== "" || form.ageMax.trim() !== "";
+    case "gender":
+      return form.gender !== "any";
+    case "signup":
+      return Boolean(form.signupFrom || form.signupTo);
+    case "phoneVerified":
+      return form.phoneVerified !== "any";
+    case "emailVerified":
+      return form.emailVerified !== "any";
+    default:
+      return false;
+  }
+}
+
+/** Extra condition keys that currently affect the audience filter. */
+export function getActiveExtraConditions(
+  form: BroadcastFiltersForm,
+): ExtraConditionKey[] {
+  return EXTRA_CONDITION_OPTIONS.map((option) => option.key).filter((key) =>
+    extraConditionHasValue(form, key),
+  );
+}
+
+export function birthMonthShortLabel(month: number): string {
+  return (
+    BIRTH_MONTH_SHORT_OPTIONS.find((option) => option.value === month)?.label ??
+    String(month)
+  );
+}
+
+export function birthMonthFullLabel(month: number): string {
+  return (
+    BIRTH_MONTH_OPTIONS.find((option) => option.value === month)?.label ??
+    String(month)
+  );
+}
+
+export function genderDisplayLabel(gender: string | false | null | undefined): string {
+  if (!gender) return "-";
+  const normalized = String(gender).trim();
+  if (!normalized) return "-";
+  const mapped = GENDER_CONDITION_OPTIONS.find(
+    (option) =>
+      option.value === normalized ||
+      option.label === normalized ||
+      option.value.toLowerCase() === normalized.toLowerCase(),
+  );
+  if (mapped) return mapped.label;
+  if (normalized === "male" || normalized === "ชาย") return "ชาย";
+  if (normalized === "female" || normalized === "หญิง") return "หญิง";
+  if (
+    normalized === "other" ||
+    normalized === "อื่นๆ" ||
+    normalized === "อื่น ๆ"
+  ) {
+    return "อื่นๆ";
+  }
+  return "-";
+}
+
+export function verifiedDisplayLabel(
+  value: boolean | number | "yes" | "no" | string | null | undefined,
+): "ยืนยันแล้ว" | "ยังไม่ยืนยัน" | null {
+  if (value === true || value === "yes" || value === "true" || value === 1) {
+    return "ยืนยันแล้ว";
+  }
+  if (value === false || value === "no" || value === "false" || value === 0) {
+    return "ยังไม่ยืนยัน";
+  }
+  return null;
 }
 
 export function inferRangeOperator(

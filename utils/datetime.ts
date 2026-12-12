@@ -68,6 +68,46 @@ export function formatDateTimeDisplay(
   return `${day}/${month}/${year} ${hour}:${minute}`;
 }
 
+/** Bangkok calendar date: `dd/mm/yyyy`, or `-` when missing. */
+export function formatDateDisplay(value: string | false | null | undefined) {
+  const date = parseApiDate(value);
+  if (!date) return "-";
+
+  const { year, month, day } = formatDateInTimezone(date, THAI_TIMEZONE);
+  return `${day}/${month}/${year}`;
+}
+
+/**
+ * Day + short Thai month in Bangkok timezone, e.g. `15 มี.ค.`.
+ * Returns null when the value cannot be parsed (caller may fall back).
+ */
+export function formatThaiDayMonth(
+  value: string | false | null | undefined,
+): string | null {
+  const date = parseApiDate(value);
+  if (!date) return null;
+
+  const { day, month } = formatDateInTimezone(date, THAI_TIMEZONE);
+  const monthIndex = Number(month);
+  const shortMonths = [
+    "ม.ค.",
+    "ก.พ.",
+    "มี.ค.",
+    "เม.ย.",
+    "พ.ค.",
+    "มิ.ย.",
+    "ก.ค.",
+    "ส.ค.",
+    "ก.ย.",
+    "ต.ค.",
+    "พ.ย.",
+    "ธ.ค.",
+  ] as const;
+  const short = shortMonths[monthIndex - 1];
+  if (!short) return null;
+  return `${Number(day)} ${short}`;
+}
+
 export function toDatetimeLocalValue(value: string | false | null | undefined) {
   const date = parseApiDate(value);
   if (!date) return "";

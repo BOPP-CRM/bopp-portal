@@ -20,7 +20,11 @@ import {
   getBroadcasts,
   updateBroadcast,
 } from "@/services/broadcasts/broadcasts";
-import type { PortalBroadcast } from "@/services/broadcasts/types";
+import type {
+  BroadcastListStatus,
+  BroadcastStatusCounts,
+  PortalBroadcast,
+} from "@/services/broadcasts/types";
 import {
   formatDateTimeDisplay,
   getThaiDatetimeLocalValue,
@@ -35,10 +39,49 @@ const POLL_MS = 4000;
 
 type StatusTab = "all" | "scheduled" | "sent" | "cancelled";
 
+type TabCounts = {
+  all: number;
+  scheduled: number;
+  sent: number;
+  cancelled: number;
+};
+
 type BroadcastHistoryPanelProps = {
   refreshKey?: number;
   onCopySchedule?: (broadcast: PortalBroadcast) => void;
 };
+
+/** Map UI tabs to a single valid API `status` value (never comma-lists / completed). */
+function apiStatusForTab(tab: StatusTab): BroadcastListStatus | undefined {
+  if (tab === "all") return undefined;
+  if (tab === "scheduled") return "scheduled";
+  if (tab === "sent") return "sent";
+  if (tab === "cancelled") return "cancelled";
+  return undefined;
+}
+
+function resolveStatusCounts(
+  statusCounts: BroadcastStatusCounts | undefined,
+  total: number,
+  listLength: number,
+  tab: StatusTab,
+): TabCounts {
+  const fallback = total || listLength;
+  if (!statusCounts) {
+    return {
+      all: fallback,
+      scheduled: tab === "scheduled" ? fallback : 0,
+      sent: tab === "sent" ? fallback : 0,
+      cancelled: tab === "cancelled" ? fallback : 0,
+    };
+  }
+  return {
+    all: statusCounts.all ?? fallback,
+    scheduled: statusCounts.scheduled ?? 0,
+    sent: statusCounts.sent ?? statusCounts.done ?? 0,
+    cancelled: statusCounts.cancelled ?? 0,
+  };
+}
 
 function matchesStatusTab(
   broadcast: PortalBroadcast,
@@ -84,7 +127,7 @@ export default function BroadcastHistoryPanel({
   const [cancelling, setCancelling] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [statusTab, setStatusTab] = useState<StatusTab>("all");
-  const [counts, setCounts] = useState({
+  const [counts, setCounts] = useState<TabCounts>({
     all: 0,
     scheduled: 0,
     sent: 0,
@@ -96,47 +139,6 @@ export default function BroadcastHistoryPanel({
   const [rowBusyId, setRowBusyId] = useState<number | null>(null);
   const loadRequestId = useRef(0);
 
-  const apiStateForTab = (tab: StatusTab): string | undefined => {
-    if (tab === "scheduled") return "scheduled";
-    if (tab === "cancelled") return "cancelled";
-    if (tab === "sent") return "done,sent,completed,running,failed,pending";
-    return undefined;
-  };
-
-  const loadCounts = useCallback(async () => {
-    try {
-      const [allRes, scheduledRes, sentRes, cancelledRes] = await Promise.all([
-        getBroadcasts({ source: "manual", limit: 1, offset: 0 }),
-        getBroadcasts({
-          source: "manual",
-          limit: 1,
-          offset: 0,
-          state: "scheduled",
-        }),
-        getBroadcasts({
-          source: "manual",
-          limit: 1,
-          offset: 0,
-          state: "done,sent,completed,running,failed,pending",
-        }),
-        getBroadcasts({
-          source: "manual",
-          limit: 1,
-          offset: 0,
-          state: "cancelled",
-        }),
-      ]);
-      setCounts({
-        all: allRes.total,
-        scheduled: scheduledRes.total,
-        sent: sentRes.total,
-        cancelled: cancelledRes.total,
-      });
-    } catch {
-      // Counts are best-effort; list load will surface errors.
-    }
-  }, []);
-
   const loadHistory = useCallback(
     async (nextOffset: number, tab: StatusTab = statusTab) => {
       const requestId = ++loadRequestId.current;
@@ -147,7 +149,7 @@ export default function BroadcastHistoryPanel({
           source: "manual",
           limit: PAGE_SIZE,
           offset: nextOffset,
-          state: apiStateForTab(tab),
+          status: apiStatusForTab(tab),
         });
         if (requestId !== loadRequestId.current) return;
         const filtered = response.broadcasts.filter((item) =>
@@ -156,6 +158,14 @@ export default function BroadcastHistoryPanel({
         setBroadcasts(filtered);
         setTotal(response.total);
         setOffset(nextOffset);
+        setCounts(
+          resolveStatusCounts(
+            response.status_counts,
+            response.total,
+            filtered.length,
+            tab,
+          ),
+        );
       } catch (loadError) {
         if (requestId !== loadRequestId.current) return;
         setError(handleError(loadError).message);
@@ -182,10 +192,9 @@ export default function BroadcastHistoryPanel({
     const timer = window.setTimeout(() => {
       void loadHistory(0, statusTab);
       void loadActive();
-      void loadCounts();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadHistory, loadActive, loadCounts, refreshKey, statusTab]);
+  }, [loadHistory, loadActive, refreshKey, statusTab]);
 
   useEffect(() => {
     if (!active || (active.state !== "pending" && active.state !== "running")) {
@@ -196,12 +205,11 @@ export default function BroadcastHistoryPanel({
         const next = await loadActive();
         if (!next || (next.state !== "pending" && next.state !== "running")) {
           void loadHistory(offset, statusTab);
-          void loadCounts();
         }
       })();
     }, POLL_MS);
     return () => clearInterval(timer);
-  }, [active, loadActive, loadHistory, loadCounts, offset, statusTab]);
+  }, [active, loadActive, loadHistory, offset, statusTab]);
 
   const handleCancelActive = async () => {
     if (!active) return;
@@ -219,7 +227,6 @@ export default function BroadcastHistoryPanel({
       await cancelBroadcast(active.id);
       await loadActive();
       await loadHistory(offset, statusTab);
-      await loadCounts();
     } catch (cancelError) {
       setError(handleError(cancelError).message);
     } finally {
@@ -241,7 +248,6 @@ export default function BroadcastHistoryPanel({
     try {
       await cancelBroadcast(broadcast.id);
       await loadHistory(offset, statusTab);
-      await loadCounts();
     } catch (cancelError) {
       setError(handleError(cancelError).message);
     } finally {
@@ -269,7 +275,6 @@ export default function BroadcastHistoryPanel({
       await updateBroadcast(rescheduleId, { scheduled_at: iso });
       setRescheduleId(null);
       await loadHistory(offset, statusTab);
-      await loadCounts();
     } catch (saveError) {
       setError(handleError(saveError).message);
     } finally {
