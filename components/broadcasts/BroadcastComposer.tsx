@@ -22,7 +22,9 @@ import {
   formatPointsRewardLabel,
   genderDisplayLabel,
   getActiveExtraConditions,
+  getScheduledTimeRowIssue,
   getStepIssues,
+  MAX_SCHEDULED_TIMES,
   partnerCanBroadcast,
   pickDefaultRewardCta,
   verifiedDisplayLabel,
@@ -54,12 +56,17 @@ import {
   formatDateDisplay,
   formatDateTimeDisplay,
   formatThaiDayMonth,
-  getThaiDatetimeLocalValue,
+  formatThaiSchedulePreview,
+  getDefaultScheduledLocalTime,
+  getNextScheduledLocalTime,
+  getScheduleQuickPresets,
+  joinDatetimeLocal,
+  splitDatetimeLocal,
   toBangkokIsoDateTime,
 } from "@/utils/datetime";
 import { handleError } from "@/utils/errors";
 import { formatNumber } from "@/utils/format";
-import { ArrowLeft, ArrowRight, Check, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Plus, Trash2, X } from "lucide-react";
 
 type StepIndicatorStatus = "active" | "complete" | "warning" | "upcoming";
 
@@ -252,10 +259,12 @@ export default function BroadcastComposer({
         (initialState ?? createDefaultComposerState(partnerName)).filters,
       ),
   );
-  const [scheduleDraft, setScheduleDraft] = useState(() =>
-    getThaiDatetimeLocalValue(),
-  );
   const wizardTopRef = useRef<HTMLDivElement>(null);
+  const scheduleQuickPresets = useMemo(
+    () =>
+      state.scheduleMode === "later" ? getScheduleQuickPresets() : [],
+    [state.scheduleMode],
+  );
   const rewardCtaMap = previewRewardCta ?? partnerRewardCta ?? null;
 
   const stepIssuesById = useMemo(() => {
@@ -288,6 +297,26 @@ export default function BroadcastComposer({
       wizardTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  useEffect(() => {
+    if (
+      state.scheduleMode === "later" &&
+      state.scheduledLocalTimes.length === 0
+    ) {
+      setState((prev) => {
+        if (
+          prev.scheduleMode !== "later" ||
+          prev.scheduledLocalTimes.length > 0
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          scheduledLocalTimes: [getDefaultScheduledLocalTime()],
+        };
+      });
+    }
+  }, [state.scheduleMode, state.scheduledLocalTimes.length]);
 
   useEffect(() => {
     let cancelled = false;
@@ -507,20 +536,89 @@ export default function BroadcastComposer({
     setPreview(null);
   };
 
-  const addScheduledTime = () => {
-    const trimmed = scheduleDraft.trim();
-    if (!trimmed) return;
-    if (state.scheduledLocalTimes.includes(trimmed)) return;
-    patchState({
-      scheduleMode: "later",
-      scheduledLocalTimes: [...state.scheduledLocalTimes, trimmed].sort(),
-    });
-    setScheduleDraft(getThaiDatetimeLocalValue());
+  const enableLaterSchedule = () => {
+    const times =
+      state.scheduledLocalTimes.length > 0
+        ? state.scheduledLocalTimes
+        : [getDefaultScheduledLocalTime()];
+    patchState({ scheduleMode: "later", scheduledLocalTimes: times });
   };
 
-  const removeScheduledTime = (value: string) => {
-    const next = state.scheduledLocalTimes.filter((item) => item !== value);
+  const updateScheduledTimeAt = (
+    index: number,
+    nextLocal: string,
+  ) => {
+    const next = state.scheduledLocalTimes.map((value, itemIndex) =>
+      itemIndex === index ? nextLocal : value,
+    );
     patchState({ scheduledLocalTimes: next });
+  };
+
+  const updateScheduledDateAt = (index: number, date: string) => {
+    const current = splitDatetimeLocal(state.scheduledLocalTimes[index] ?? "");
+    const time = current.time || "10:00";
+    updateScheduledTimeAt(index, date ? joinDatetimeLocal(date, time) : "");
+  };
+
+  const updateScheduledClockAt = (index: number, time: string) => {
+    const current = splitDatetimeLocal(state.scheduledLocalTimes[index] ?? "");
+    const date = current.date || splitDatetimeLocal(getDefaultScheduledLocalTime()).date;
+    updateScheduledTimeAt(index, time ? joinDatetimeLocal(date, time) : "");
+  };
+
+  const removeScheduledTimeAt = (index: number) => {
+    if (state.scheduledLocalTimes.length <= 1) {
+      patchState({ scheduledLocalTimes: [getDefaultScheduledLocalTime()] });
+      return;
+    }
+    patchState({
+      scheduledLocalTimes: state.scheduledLocalTimes.filter(
+        (_, itemIndex) => itemIndex !== index,
+      ),
+    });
+  };
+
+  const addScheduledTimeRow = () => {
+    if (state.scheduledLocalTimes.length >= MAX_SCHEDULED_TIMES) return;
+    const previous =
+      state.scheduledLocalTimes[state.scheduledLocalTimes.length - 1] ??
+      getDefaultScheduledLocalTime();
+    patchState({
+      scheduleMode: "later",
+      scheduledLocalTimes: [
+        ...state.scheduledLocalTimes,
+        getNextScheduledLocalTime(previous),
+      ],
+    });
+  };
+
+  const applySchedulePreset = (localValue: string) => {
+    const times = state.scheduledLocalTimes;
+    if (times.length <= 1) {
+      patchState({
+        scheduleMode: "later",
+        scheduledLocalTimes: [localValue],
+      });
+      return;
+    }
+
+    if (times.includes(localValue)) {
+      const next = [...times];
+      next[next.length - 1] = localValue;
+      patchState({ scheduledLocalTimes: next });
+      return;
+    }
+
+    if (times.length >= MAX_SCHEDULED_TIMES) {
+      const next = [...times];
+      next[next.length - 1] = localValue;
+      patchState({ scheduledLocalTimes: next });
+      return;
+    }
+
+    patchState({
+      scheduledLocalTimes: [...times, localValue],
+    });
   };
 
   const firstIssue = (stepId: BroadcastWizardStep): string | null =>
@@ -670,7 +768,6 @@ export default function BroadcastComposer({
       setSubmitAttempted(false);
       setVisitedSteps(new Set([defaultStep]));
       setStep(defaultStep);
-      setScheduleDraft(getThaiDatetimeLocalValue());
     } catch (error) {
       setSubmitError(friendlyBroadcastError(error, canBroadcast));
     } finally {
@@ -1253,7 +1350,7 @@ export default function BroadcastComposer({
               </button>
               <button
                 type="button"
-                onClick={() => patchState({ scheduleMode: "later" })}
+                onClick={enableLaterSchedule}
                 className={`cursor-pointer rounded-2xl border px-4 py-4 text-left transition ${
                   state.scheduleMode === "later"
                     ? "border-brown-100 bg-brown-yellow-5"
@@ -1270,46 +1367,127 @@ export default function BroadcastComposer({
             </div>
 
             {state.scheduleMode === "later" ? (
-              <div className="space-y-3 rounded-2xl border border-gray-200 bg-gray-10/50 p-4">
-                <label className="block text-sm font-medium text-defualt-text">
-                  เลือกวันและเวลา (Asia/Bangkok)
-                </label>
-                <div className="flex flex-wrap items-end gap-2">
-                  <input
-                    type="datetime-local"
-                    value={scheduleDraft}
-                    onChange={(event) => setScheduleDraft(event.target.value)}
-                    className="rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm outline-none focus:border-brown-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={addScheduledTime}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-dashed border-brown-100 px-3 py-2 text-xs font-medium text-brown-100 transition hover:bg-brown-yellow-5"
-                  >
-                    <Plus className="size-3.5" />
-                    เพิ่มรอบส่งล่วงหน้า
-                  </button>
-                </div>
-                {state.scheduledLocalTimes.length > 0 ? (
+              <div className="space-y-4 rounded-2xl border border-gray-200 bg-gray-10/50 p-4">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <label className="block text-sm font-medium text-defualt-text">
+                      วันและเวลาส่ง (Asia/Bangkok)
+                    </label>
+                    <p className="text-xs text-gray-100">
+                      แก้ไขแถวด้านล่างได้เลย — ไม่ต้องกดยืนยันเพิ่มคิว
+                    </p>
+                  </div>
                   <div className="flex flex-wrap gap-2">
-                    {state.scheduledLocalTimes.map((value) => (
+                    {scheduleQuickPresets.map((preset) => (
                       <button
-                        key={value}
+                        key={preset.id}
                         type="button"
-                        onClick={() => removeScheduledTime(value)}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-defualt-text transition hover:border-brown-100"
-                        aria-label={`ลบรอบส่ง ${value}`}
+                        onClick={() => applySchedulePreset(preset.localValue)}
+                        className="inline-flex cursor-pointer items-center rounded-4xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-defualt-text transition hover:border-brown-100 hover:bg-brown-yellow-5"
                       >
-                        <span>{formatDateTimeDisplay(`${value}:00+07:00`)}</span>
-                        <X className="size-3.5 text-gray-100" />
+                        {preset.label}
                       </button>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-xs text-gray-100">
-                    ยังไม่มีรอบส่ง — กด “เพิ่มรอบส่งล่วงหน้า” เพื่อคิวเวลา
-                  </p>
-                )}
+                </div>
+
+                <div className="space-y-3">
+                  {state.scheduledLocalTimes.map((value, index) => {
+                    const parts = splitDatetimeLocal(value);
+                    const preview = formatThaiSchedulePreview(value);
+                    const rowIssue = getScheduledTimeRowIssue(
+                      value,
+                      state.scheduledLocalTimes,
+                      index,
+                    );
+                    return (
+                      <div
+                        key={`schedule-row-${index}`}
+                        className="rounded-2xl border border-gray-200 bg-white p-3 sm:p-4"
+                      >
+                        <div className="flex flex-wrap items-start gap-3">
+                          <span className="mt-1 inline-flex shrink-0 items-center rounded-4xl bg-brown-yellow-5 px-2.5 py-1 text-xs font-semibold text-brown-100">
+                            รอบที่ {index + 1}
+                          </span>
+                          <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
+                            <label className="block min-w-0">
+                              <span className="mb-1 block text-xs text-gray-100">
+                                วันที่
+                              </span>
+                              <input
+                                type="date"
+                                value={parts.date}
+                                onChange={(event) =>
+                                  updateScheduledDateAt(
+                                    index,
+                                    event.target.value,
+                                  )
+                                }
+                                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-brown-100"
+                              />
+                            </label>
+                            <label className="block min-w-0">
+                              <span className="mb-1 block text-xs text-gray-100">
+                                เวลา
+                              </span>
+                              <input
+                                type="time"
+                                step={60}
+                                value={parts.time}
+                                onChange={(event) =>
+                                  updateScheduledClockAt(
+                                    index,
+                                    event.target.value,
+                                  )
+                                }
+                                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-brown-100"
+                              />
+                            </label>
+                          </div>
+                          {state.scheduledLocalTimes.length > 1 ? (
+                            <button
+                              type="button"
+                              onClick={() => removeScheduledTimeAt(index)}
+                              className="mt-1 inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-gray-200 text-gray-100 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 sm:mt-6"
+                              aria-label={`ลบรอบที่ ${index + 1}`}
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          ) : null}
+                        </div>
+                        <div className="mt-2 space-y-1 pl-0 sm:pl-[4.75rem]">
+                          {preview ? (
+                            <p className="text-xs text-defualt-text">
+                              {preview}
+                            </p>
+                          ) : null}
+                          {rowIssue ? (
+                            <p className="text-xs font-medium text-rose-600">
+                              {rowIssue}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={addScheduledTimeRow}
+                  disabled={
+                    state.scheduledLocalTimes.length >= MAX_SCHEDULED_TIMES
+                  }
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-4xl border border-dashed border-brown-100 px-3 py-2 text-xs font-medium text-brown-100 transition hover:bg-brown-yellow-5 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="size-3.5" />
+                  เพิ่มรอบส่ง
+                  {state.scheduledLocalTimes.length > 0 ? (
+                    <span className="font-normal text-gray-100">
+                      (+1 วัน เวลาเดิม)
+                    </span>
+                  ) : null}
+                </button>
               </div>
             ) : null}
 
