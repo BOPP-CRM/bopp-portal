@@ -1,0 +1,229 @@
+export type BroadcastState =
+  | "draft"
+  | "pending"
+  | "running"
+  | "done"
+  | "failed"
+  | "cancelled";
+
+export type BroadcastMessageType = "bubble" | "text" | "flex";
+
+export type BroadcastVerifiedFilter = "any" | "yes" | "no";
+
+export type BroadcastGenderFilter = "any" | "M" | "F" | "O" | string;
+
+export type BroadcastBubble = {
+  header_text?: string;
+  accent_color?: string;
+  hero_image_url?: string;
+  title?: string;
+  body?: string;
+  cta_label?: string;
+  cta_url?: string;
+  alt_text?: string;
+};
+
+export type BroadcastFilters = {
+  gender?: BroadcastGenderFilter;
+  tier_ids?: number[];
+  signup_from?: string | null;
+  signup_to?: string | null;
+  email_verified?: BroadcastVerifiedFilter;
+  phone_verified?: BroadcastVerifiedFilter;
+  age_min?: number | null;
+  age_max?: number | null;
+  birth_month?: number | null;
+  last_active_from?: string | null;
+  last_active_to?: string | null;
+  inactive_days?: number | null;
+  points_currency_id?: number | null;
+  points_min?: number | null;
+  points_max?: number | null;
+  member_ids?: number[];
+  member_id?: number;
+};
+
+export type BroadcastCouponReward = {
+  type: "coupon";
+  coupon_id: number;
+};
+
+export type BroadcastPointsReward = {
+  type: "points";
+  value: number;
+  currency_id: number;
+  note?: string;
+};
+
+export type BroadcastReward = BroadcastCouponReward | BroadcastPointsReward;
+
+export type BroadcastPreviewSample = {
+  id: number;
+  display_name: string;
+  gender?: string | false;
+  birth_date?: string | false;
+  tier?: string | false;
+  tier_id?: number | false;
+  phone_masked?: string | false;
+  line_user_id?: string | false;
+};
+
+export type BroadcastCouponPool = {
+  available: number;
+  sufficient: boolean;
+};
+
+export type BroadcastPreviewRequest = {
+  filters?: BroadcastFilters;
+  include_coupon?: boolean;
+  coupon_id?: number;
+  reward?: BroadcastReward;
+};
+
+export type BroadcastPreviewResponse = {
+  count: number;
+  sample: BroadcastPreviewSample[];
+  coupon_pool: BroadcastCouponPool | null;
+  last_active_definition?: string;
+  can_broadcast?: boolean;
+};
+
+export type CreateBroadcastRequest = {
+  name: string;
+  dry_run?: boolean;
+  send_line?: boolean;
+  message_type?: BroadcastMessageType;
+  message_text?: string;
+  bubble?: BroadcastBubble;
+  filters?: BroadcastFilters;
+  reward?: BroadcastReward | null;
+  include_coupon?: boolean;
+  coupon_id?: number;
+  include_points?: boolean;
+  point_value?: number;
+  point_currency_id?: number;
+  point_note?: string;
+};
+
+export type BroadcastFilterSummary = {
+  gender?: string;
+  age_min?: number | false;
+  age_max?: number | false;
+  tier_ids?: number[];
+  tiers?: { id: number; name: string }[];
+  signup_from?: string | false;
+  signup_to?: string | false;
+  email_verified?: string;
+  phone_verified?: string;
+  birth_month?: number | false;
+  last_active_from?: string | false;
+  last_active_to?: string | false;
+  inactive_days?: number | false;
+  last_active_definition?: string;
+  points_currency_id?: number | false;
+  points_min?: number | false;
+  points_max?: number | false;
+  member_ids?: number[];
+  require_line_user_id?: boolean;
+};
+
+export type BroadcastRewardSummary =
+  | {
+      type: "coupon";
+      coupon: {
+        id: number;
+        name: string;
+        value: number;
+        currency: string | false;
+        image: string | false;
+      };
+    }
+  | {
+      type: "points";
+      points: {
+        value: number;
+        currency_id: number | false;
+        currency: string | false;
+        note: string | false;
+      };
+    }
+  | false;
+
+export type BroadcastCreatedBy = {
+  id: number;
+  name: string;
+  email: string;
+};
+
+export type PortalBroadcast = {
+  id: number;
+  name: string;
+  state: BroadcastState;
+  source: string;
+  dry_run: boolean;
+  send_line?: boolean;
+  message_type: BroadcastMessageType | string;
+  message_text?: string | false;
+  bubble?: BroadcastBubble | false;
+  flex_payload?: string | false;
+  attach_image_url?: string | false;
+  include_coupon: boolean;
+  include_points?: boolean;
+  coupon?: { id: number; name: string } | false;
+  reward?: BroadcastRewardSummary;
+  filters?: BroadcastFilterSummary;
+  total_recipients: number;
+  processed: number;
+  coupon_granted: number;
+  points_granted?: number;
+  line_sent: number;
+  line_failed: number;
+  preflight_error?: string | false;
+  last_error?: string | false;
+  started_at?: string | false;
+  finished_at?: string | false;
+  create_date: string;
+  created_by?: BroadcastCreatedBy | false;
+  recipients?: BroadcastRecipient[];
+  recipients_total?: number;
+};
+
+export type BroadcastRecipient = {
+  id: number;
+  user_id?: number;
+  display_name?: string;
+  line_user_id?: string | false;
+  coupon_status?: string;
+  coupon_code?: string | false;
+  point_status?: string;
+  point_value?: number | false;
+  line_status?: string;
+  line_error?: string | false;
+};
+
+export type BroadcastListResponse = {
+  broadcasts: PortalBroadcast[];
+  total: number;
+  can_broadcast?: boolean;
+};
+
+export type BroadcastActiveResponse = {
+  broadcast: PortalBroadcast | false;
+  can_broadcast?: boolean;
+};
+
+export type BroadcastDetailResponse = {
+  broadcast: PortalBroadcast;
+};
+
+export type BroadcastListParams = {
+  source?: string;
+  limit?: number;
+  offset?: number;
+};
+
+export type BroadcastDetailParams = {
+  recipients?: boolean | 0 | 1;
+  limit?: number;
+  offset?: number;
+};
