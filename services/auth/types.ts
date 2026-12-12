@@ -14,6 +14,9 @@ export type PortalMePartner = {
   logo_url: string | null;
   manual_receipt_require_image?: boolean;
   warranty_enabled?: boolean;
+  can_broadcast?: boolean;
+  has_line_channel_access_token?: boolean;
+  line_messaging_enabled?: boolean;
 };
 
 export type PortalMeResponse = {
