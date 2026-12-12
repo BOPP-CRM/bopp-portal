@@ -1,10 +1,15 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import type { BroadcastBubble } from "@/services/broadcasts/types";
+import HeroImageUploader from "./HeroImageUploader";
 import {
   ACCENT_PRESETS,
   inputClassName,
   labelClassName,
+  rewardCtaHint,
+  type RewardMode,
 } from "./broadcastShared";
 
 type BubbleMessageFormProps = {
@@ -17,6 +22,11 @@ type BubbleMessageFormProps = {
   bubble: BroadcastBubble;
   onBubbleChange: (next: BroadcastBubble) => void;
   couponImageHint?: string | false | null;
+  rewardMode: RewardMode;
+  ctaAutoLinked: boolean;
+  onCtaManualEdit: () => void;
+  showAdvancedExtras?: boolean;
+  advancedExtras?: React.ReactNode;
 };
 
 export default function BubbleMessageForm({
@@ -29,7 +39,15 @@ export default function BubbleMessageForm({
   bubble,
   onBubbleChange,
   couponImageHint,
+  rewardMode,
+  ctaAutoLinked,
+  onCtaManualEdit,
+  showAdvancedExtras = false,
+  advancedExtras,
 }: BubbleMessageFormProps) {
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const autoHint = rewardCtaHint(rewardMode);
+
   const updateBubble = <K extends keyof BroadcastBubble>(
     key: K,
     value: BroadcastBubble[K],
@@ -91,85 +109,14 @@ export default function BubbleMessageForm({
         </div>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className={labelClassName}>Header / Badge</label>
-              <input
-                type="text"
-                value={bubble.header_text ?? ""}
-                onChange={(event) =>
-                  updateBubble("header_text", event.target.value)
-                }
-                placeholder="ชื่อ Partner"
-                className={inputClassName}
-              />
-            </div>
-            <div>
-              <label className={labelClassName}>Accent / Theme color</label>
-              <div className="flex flex-wrap items-center gap-2">
-                {ACCENT_PRESETS.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    aria-label={`เลือกสี ${color}`}
-                    onClick={() => updateBubble("accent_color", color)}
-                    className={`size-7 cursor-pointer rounded-full border-2 transition ${
-                      bubble.accent_color === color
-                        ? "border-defualt-text"
-                        : "border-transparent"
-                    }`}
-                    style={{ backgroundColor: color }}
-                  />
-                ))}
-                <input
-                  type="color"
-                  value={bubble.accent_color || "#E85D04"}
-                  onChange={(event) =>
-                    updateBubble("accent_color", event.target.value.toUpperCase())
-                  }
-                  className="size-8 cursor-pointer rounded border border-gray-200 bg-white p-0.5"
-                />
-                <input
-                  type="text"
-                  value={bubble.accent_color ?? ""}
-                  onChange={(event) =>
-                    updateBubble("accent_color", event.target.value)
-                  }
-                  placeholder="#E85D04"
-                  className={`${inputClassName} max-w-28`}
-                />
-              </div>
-            </div>
-          </div>
+          <HeroImageUploader
+            value={bubble.hero_image_url}
+            onChange={(url) => updateBubble("hero_image_url", url)}
+            couponImageHint={couponImageHint}
+          />
 
           <div>
-            <label className={labelClassName}>Hero image URL</label>
-            <input
-              type="url"
-              value={bubble.hero_image_url ?? ""}
-              onChange={(event) =>
-                updateBubble("hero_image_url", event.target.value)
-              }
-              placeholder="https://..."
-              className={inputClassName}
-            />
-            {couponImageHint ? (
-              <button
-                type="button"
-                onClick={() => updateBubble("hero_image_url", couponImageHint)}
-                className="mt-2 cursor-pointer text-xs font-medium text-brown-100 hover:underline"
-              >
-                ใช้รูปจาก Coupon ที่เลือก
-              </button>
-            ) : (
-              <p className="mt-1 text-xs text-gray-100">
-                แนะนำใช้รูป https จาก Coupon หรือ CDN ของ Partner
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label className={labelClassName}>Title</label>
+            <label className={labelClassName}>หัวข้อ</label>
             <input
               type="text"
               value={bubble.title ?? ""}
@@ -180,7 +127,7 @@ export default function BubbleMessageForm({
           </div>
 
           <div>
-            <label className={labelClassName}>Body</label>
+            <label className={labelClassName}>ข้อความ</label>
             <textarea
               value={bubble.body ?? ""}
               onChange={(event) => updateBubble("body", event.target.value)}
@@ -190,45 +137,139 @@ export default function BubbleMessageForm({
             />
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className={labelClassName}>CTA Button Label</label>
+          <div>
+            <label className={labelClassName}>สีธีม</label>
+            <div className="flex flex-wrap items-center gap-2">
+              {ACCENT_PRESETS.map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  aria-label={`เลือกสี ${color}`}
+                  onClick={() => updateBubble("accent_color", color)}
+                  className={`size-7 cursor-pointer rounded-full border-2 transition ${
+                    bubble.accent_color === color
+                      ? "border-defualt-text"
+                      : "border-transparent"
+                  }`}
+                  style={{ backgroundColor: color }}
+                />
+              ))}
               <input
-                type="text"
-                value={bubble.cta_label ?? ""}
+                type="color"
+                value={bubble.accent_color || "#E85D04"}
                 onChange={(event) =>
-                  updateBubble("cta_label", event.target.value)
+                  updateBubble("accent_color", event.target.value.toUpperCase())
                 }
-                placeholder="เปิดเลย"
-                className={inputClassName}
-              />
-            </div>
-            <div>
-              <label className={labelClassName}>CTA Action URL</label>
-              <input
-                type="url"
-                value={bubble.cta_url ?? ""}
-                onChange={(event) =>
-                  updateBubble("cta_url", event.target.value)
-                }
-                placeholder="https://..."
-                className={inputClassName}
+                className="size-8 cursor-pointer rounded border border-gray-200 bg-white p-0.5"
               />
             </div>
           </div>
 
           <div>
-            <label className={labelClassName}>Notification Alt Text</label>
+            <label className={labelClassName}>ข้อความปุ่มกด</label>
             <input
               type="text"
-              value={bubble.alt_text ?? ""}
-              onChange={(event) => updateBubble("alt_text", event.target.value)}
-              placeholder="ถ้าเว้นว่างจะใช้ Title อัตโนมัติ"
+              value={bubble.cta_label ?? ""}
+              onChange={(event) =>
+                updateBubble("cta_label", event.target.value)
+              }
+              placeholder="เปิดเลย"
               className={inputClassName}
             />
+            {ctaAutoLinked && autoHint ? (
+              <p className="mt-1.5 inline-flex items-center rounded-full bg-brown-yellow-5 px-2.5 py-1 text-xs font-medium text-brown-100">
+                {autoHint}
+              </p>
+            ) : null}
+          </div>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((prev) => !prev)}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brown-100 hover:underline"
+            >
+              <ChevronDown
+                className={`size-4 transition ${showAdvanced ? "rotate-180" : ""}`}
+              />
+              ตั้งค่าเพิ่มเติม
+            </button>
+
+            {showAdvanced ? (
+              <div className="mt-3 space-y-4 rounded-2xl border border-gray-200 bg-gray-10/60 p-4">
+                <div>
+                  <label className={labelClassName}>Header / Badge</label>
+                  <input
+                    type="text"
+                    value={bubble.header_text ?? ""}
+                    onChange={(event) =>
+                      updateBubble("header_text", event.target.value)
+                    }
+                    placeholder="ชื่อ Partner"
+                    className={inputClassName}
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClassName}>
+                    Custom CTA URL{" "}
+                    <span className="font-normal text-gray-100">(optional)</span>
+                  </label>
+                  <input
+                    type="url"
+                    value={bubble.cta_url ?? ""}
+                    onChange={(event) => {
+                      onCtaManualEdit();
+                      updateBubble("cta_url", event.target.value);
+                    }}
+                    placeholder="https://..."
+                    className={inputClassName}
+                  />
+                  <p className="mt-1 text-xs text-gray-100">
+                    เว้นว่างไว้เมื่อใช้ลิงก์อัตโนมัติจากของรางวัล หรือใส่ URL
+                    ของคุณเองเพื่อแทนที่
+                  </p>
+                </div>
+
+                <div>
+                  <label className={labelClassName}>Notification Alt Text</label>
+                  <input
+                    type="text"
+                    value={bubble.alt_text ?? ""}
+                    onChange={(event) =>
+                      updateBubble("alt_text", event.target.value)
+                    }
+                    placeholder="ถ้าเว้นว่างจะใช้ Title อัตโนมัติ"
+                    className={inputClassName}
+                  />
+                </div>
+
+                {showAdvancedExtras ? advancedExtras : null}
+              </div>
+            ) : null}
           </div>
         </>
       )}
+
+      {messageType === "text" && showAdvancedExtras ? (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((prev) => !prev)}
+            className="inline-flex cursor-pointer items-center gap-1.5 text-sm font-medium text-brown-100 hover:underline"
+          >
+            <ChevronDown
+              className={`size-4 transition ${showAdvanced ? "rotate-180" : ""}`}
+            />
+            ตั้งค่าเพิ่มเติม
+          </button>
+          {showAdvanced ? (
+            <div className="mt-3 space-y-4 rounded-2xl border border-gray-200 bg-gray-10/60 p-4">
+              {advancedExtras}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

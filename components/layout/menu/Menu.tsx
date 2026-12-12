@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import MenuSection from "./MenuSection";
 import Profile from "./Profile";
+import { partnerCanBroadcast } from "@/components/broadcasts/broadcastShared";
 import { useApp } from "@/providers/app-provider";
 import { canAccessPath, getUserRole, isAdmin } from "@/utils/roles";
 
@@ -192,7 +193,7 @@ export default function Menu() {
         if (item.requiresWarranty && !me?.partner.warranty_enabled) {
           return false;
         }
-        if (item.requiresBroadcast && !me?.partner.can_broadcast) {
+        if (item.requiresBroadcast && !partnerCanBroadcast(me?.partner)) {
           return false;
         }
         if (item.requiresAdmin && !isAdmin(me)) {

@@ -6,20 +6,27 @@ import BubbleMessageForm from "@/components/broadcasts/BubbleMessageForm";
 import LineBubblePreview from "@/components/broadcasts/LineBubblePreview";
 import RewardSelector from "@/components/broadcasts/RewardSelector";
 import {
+  BUBBLE_TEMPLATES,
   buildApiFilters,
   buildBubblePayload,
   buildRewardPayload,
   createDefaultComposerState,
+  createDefaultBubble,
+  partnerCanBroadcast,
+  pickDefaultRewardCta,
   type BroadcastComposerState,
+  type BubbleTemplate,
   type RewardMode,
 } from "@/components/broadcasts/broadcastShared";
 import dialog from "@/components/util/dialog";
+import { useApp } from "@/providers/app-provider";
 import {
   createBroadcast,
   previewBroadcast,
 } from "@/services/broadcasts/broadcasts";
 import type {
   BroadcastPreviewResponse,
+  DefaultRewardCtaMap,
   PortalBroadcast,
 } from "@/services/broadcasts/types";
 import { getCoupons } from "@/services/coupons/coupons";
@@ -31,17 +38,55 @@ import type { PortalTier } from "@/services/tiers/types";
 import { handleError } from "@/utils/errors";
 import { formatNumber } from "@/utils/format";
 
-function friendlyBroadcastError(error: unknown): string {
-  const appError = handleError(error);
+const LINE_NOT_CONNECTED_PATTERNS = [
+  "line_channel_access_token_required",
+  "ยังไม่ได้เชื่อมต่อ LINE Messaging API",
+  "ยังไม่ได้ตั้งค่า Channel Access Token",
+  "ต้องตั้งค่า LINE Channel Access Token",
+];
+
+function isLineNotConnectedError(message: string, errorCode?: string): boolean {
+  const haystack = `${errorCode ?? ""} ${message}`.toLowerCase();
+  return LINE_NOT_CONNECTED_PATTERNS.some((pattern) =>
+    haystack.includes(pattern.toLowerCase()),
+  );
+}
+
+function extractErrorCode(error: unknown): string | undefined {
   if (
-    appError.message === "line_channel_access_token_required" ||
-    (typeof appError.raw === "object" &&
-      appError.raw !== null &&
-      "response" in appError.raw &&
-      (appError.raw as { response?: { data?: { error?: string } } }).response
-        ?.data?.error === "line_channel_access_token_required")
+    typeof error === "object" &&
+    error !== null &&
+    "raw" in error &&
+    typeof (error as { raw?: unknown }).raw === "object" &&
+    (error as { raw?: { response?: { data?: { error?: string } } } }).raw
   ) {
-    return "ต้องตั้งค่า LINE Channel Access Token ก่อนจึงจะส่ง Broadcast ได้";
+    return (error as { raw?: { response?: { data?: { error?: string } } } })
+      .raw?.response?.data?.error;
+  }
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "response" in error
+  ) {
+    return (error as { response?: { data?: { error?: string } } }).response
+      ?.data?.error;
+  }
+  return undefined;
+}
+
+function friendlyBroadcastError(
+  error: unknown,
+  canBroadcast: boolean,
+): string {
+  const appError = handleError(error);
+  const errorCode = extractErrorCode(appError.raw ?? error);
+
+  if (isLineNotConnectedError(appError.message, errorCode)) {
+    // Never show a false "not connected" warning when partner.can_broadcast is true.
+    if (canBroadcast) {
+      return "ส่งไม่สำเร็จ กรุณาลองใหม่อีกครั้ง";
+    }
+    return "ยังไม่ได้เชื่อมต่อ LINE Messaging API กรุณาตั้งค่า Channel Access Token ก่อน";
   }
   return appError.message;
 }
@@ -63,9 +108,15 @@ export default function BroadcastComposer({
   onSuccess,
   compact = false,
 }: BroadcastComposerProps) {
+  const { me } = useApp();
+  const canBroadcast = partnerCanBroadcast(me?.partner);
+  const partnerRewardCta = me?.partner.default_reward_cta;
+
   const [state, setState] = useState<BroadcastComposerState>(() =>
     createDefaultComposerState(partnerName),
   );
+  const [ctaManual, setCtaManual] = useState(false);
+  const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
   const [tiers, setTiers] = useState<PortalTier[]>([]);
   const [coupons, setCoupons] = useState<PortalCoupon[]>([]);
   const [currencies, setCurrencies] = useState<PortalCurrency[]>([]);
@@ -75,6 +126,9 @@ export default function BroadcastComposer({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resourcesError, setResourcesError] = useState<string | null>(null);
+  const [previewRewardCta, setPreviewRewardCta] =
+    useState<DefaultRewardCtaMap | null>(null);
+  const rewardCtaMap = previewRewardCta ?? partnerRewardCta ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -133,15 +187,85 @@ export default function BroadcastComposer({
     state.rewardMode,
   ]);
 
+  const autoCta = useMemo(
+    () => pickDefaultRewardCta(rewardCtaMap, state.rewardMode),
+    [rewardCtaMap, state.rewardMode],
+  );
+
+  const ctaAutoLinked = Boolean(
+    !ctaManual &&
+      autoCta &&
+      state.bubble.cta_url?.trim() === autoCta.cta_url,
+  );
+
   const patchState = (patch: Partial<BroadcastComposerState>) => {
     setState((prev) => ({ ...prev, ...patch }));
   };
 
+  const applyRewardCta = (
+    mode: RewardMode,
+    bubble: BroadcastComposerState["bubble"],
+    map: DefaultRewardCtaMap | null | undefined,
+    manual: boolean,
+  ) => {
+    if (manual) return bubble;
+    const next = { ...bubble };
+    if (mode === "none") {
+      const previousAuto = pickDefaultRewardCta(map, state.rewardMode);
+      if (
+        previousAuto &&
+        next.cta_url?.trim() === previousAuto.cta_url
+      ) {
+        next.cta_url = "";
+        if (next.cta_label?.trim() === previousAuto.cta_label) {
+          next.cta_label = "เปิดเลย";
+        }
+      }
+      return next;
+    }
+    const defaults = pickDefaultRewardCta(map, mode);
+    if (!defaults) return next;
+    next.cta_url = defaults.cta_url;
+    next.cta_label = defaults.cta_label;
+    return next;
+  };
+
   const handleRewardModeChange = (mode: RewardMode) => {
-    patchState({
+    setState((prev) => ({
+      ...prev,
       rewardMode: mode,
-      couponId: mode === "coupon" ? state.couponId : 0,
-    });
+      couponId: mode === "coupon" ? prev.couponId : 0,
+      bubble: applyRewardCta(mode, prev.bubble, rewardCtaMap, ctaManual),
+    }));
+    setActiveTemplateId(null);
+    setPreview(null);
+  };
+
+  const applyTemplate = (template: BubbleTemplate) => {
+    const baseBubble = {
+      ...createDefaultBubble(partnerName),
+      ...template.bubble,
+      header_text:
+        template.bubble.header_text ??
+        (partnerName?.trim() || createDefaultBubble(partnerName).header_text),
+    };
+    const withCta = applyRewardCta(
+      template.rewardMode,
+      baseBubble,
+      rewardCtaMap,
+      false,
+    );
+    setCtaManual(false);
+    setActiveTemplateId(template.id);
+    setState((prev) => ({
+      ...prev,
+      name: prev.name.trim() ? prev.name : template.name,
+      messageType: template.messageType,
+      messageText: template.messageText ?? "",
+      rewardMode: template.rewardMode,
+      couponId: template.rewardMode === "coupon" ? prev.couponId : 0,
+      bubble: withCta,
+    }));
     setPreview(null);
   };
 
@@ -157,9 +281,23 @@ export default function BroadcastComposer({
         reward: reward ?? undefined,
       });
       setPreview(response);
+      if (response.default_reward_cta) {
+        setPreviewRewardCta(response.default_reward_cta);
+        if (!ctaManual) {
+          setState((prev) => ({
+            ...prev,
+            bubble: applyRewardCta(
+              prev.rewardMode,
+              prev.bubble,
+              response.default_reward_cta,
+              false,
+            ),
+          }));
+        }
+      }
     } catch (error) {
       setPreview(null);
-      setPreviewError(friendlyBroadcastError(error));
+      setPreviewError(friendlyBroadcastError(error, canBroadcast));
     } finally {
       setPreviewLoading(false);
     }
@@ -169,7 +307,10 @@ export default function BroadcastComposer({
     if (!state.name.trim()) return "กรุณาระบุชื่อ Broadcast";
     if (state.messageType === "bubble") {
       if (!state.bubble.title?.trim()) return "กรุณาระบุ Title ของ Bubble";
-      if (state.bubble.cta_url?.trim() && !state.bubble.cta_url.startsWith("https://")) {
+      if (
+        state.bubble.cta_url?.trim() &&
+        !state.bubble.cta_url.startsWith("https://")
+      ) {
         return "CTA URL ต้องขึ้นต้นด้วย https://";
       }
       if (
@@ -177,6 +318,9 @@ export default function BroadcastComposer({
         !state.bubble.hero_image_url.startsWith("https://")
       ) {
         return "Hero image URL ต้องขึ้นต้นด้วย https://";
+      }
+      if (state.bubble.cta_label?.trim() && !state.bubble.cta_url?.trim()) {
+        return "กรุณาระบุ CTA URL เมื่อมีข้อความปุ่มกด หรือเลือกของรางวัลเพื่อใช้ลิงก์อัตโนมัติ";
       }
     } else if (!state.messageText.trim()) {
       return "กรุณาระบุข้อความ";
@@ -212,8 +356,11 @@ export default function BroadcastComposer({
           reward: reward ?? undefined,
         });
         setPreview(latestPreview);
+        if (latestPreview.default_reward_cta) {
+          setPreviewRewardCta(latestPreview.default_reward_cta);
+        }
       } catch (error) {
-        setSubmitError(friendlyBroadcastError(error));
+        setSubmitError(friendlyBroadcastError(error, canBroadcast));
         setPreviewLoading(false);
         return;
       } finally {
@@ -290,13 +437,42 @@ export default function BroadcastComposer({
       });
       onSuccess?.(broadcast);
       setState(createDefaultComposerState(partnerName));
+      setCtaManual(false);
+      setActiveTemplateId(null);
       setPreview(null);
     } catch (error) {
-      setSubmitError(friendlyBroadcastError(error));
+      setSubmitError(friendlyBroadcastError(error, canBroadcast));
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const advancedToggles = (
+    <div className="flex flex-wrap gap-4">
+      <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-defualt-text">
+        <input
+          type="checkbox"
+          checked={state.sendLine}
+          onChange={(event) => patchState({ sendLine: event.target.checked })}
+          className="accent-brown-100"
+        />
+        ส่งข้อความ LINE
+      </label>
+      <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-defualt-text">
+        <input
+          type="checkbox"
+          checked={state.dryRun}
+          onChange={(event) => patchState({ dryRun: event.target.checked })}
+          className="accent-brown-100"
+        />
+        Dry run (ทดสอบโดยไม่ส่งจริง)
+      </label>
+    </div>
+  );
+
+  const layoutClass = compact
+    ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,300px)]"
+    : "grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]";
 
   return (
     <div className={compact ? "space-y-5" : "space-y-6"}>
@@ -391,30 +567,40 @@ export default function BroadcastComposer({
         ) : null}
       </section>
 
-      <div
-        className={
-          compact
-            ? "space-y-5"
-            : "grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]"
-        }
-      >
+      <div className={layoutClass}>
         <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-          <h3 className="text-base font-semibold text-defualt-text">
-            ข้อความ LINE
-          </h3>
-          <BubbleMessageForm
-            name={state.name}
-            onNameChange={(name) => patchState({ name })}
-            messageType={state.messageType}
-            onMessageTypeChange={(messageType) => patchState({ messageType })}
-            messageText={state.messageText}
-            onMessageTextChange={(messageText) => patchState({ messageText })}
-            bubble={state.bubble}
-            onBubbleChange={(bubble) => patchState({ bubble })}
-            couponImageHint={
-              state.rewardMode === "coupon" ? selectedCoupon?.image_url : null
-            }
-          />
+          <div>
+            <h3 className="text-base font-semibold text-defualt-text">
+              ข้อความ LINE
+            </h3>
+            <p className="mt-1 text-xs text-gray-100">
+              เลือกเทมเพลตเพื่อเริ่มเร็ว หรือปรับแต่งเองด้านล่าง
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {BUBBLE_TEMPLATES.map((template) => {
+                const selected = activeTemplateId === template.id;
+                return (
+                  <button
+                    key={template.id}
+                    type="button"
+                    onClick={() => applyTemplate(template)}
+                    className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                      selected
+                        ? "border-brown-100 bg-brown-yellow-5"
+                        : "border-gray-200 bg-white hover:border-brown-100 hover:bg-gray-10"
+                    }`}
+                  >
+                    <p className="text-sm font-semibold text-defualt-text">
+                      {template.label}
+                    </p>
+                    <p className="mt-0.5 text-xs text-gray-100">
+                      {template.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <RewardSelector
             rewardMode={state.rewardMode}
@@ -436,30 +622,27 @@ export default function BroadcastComposer({
             onPointNoteChange={(pointNote) => patchState({ pointNote })}
           />
 
-          <div className="flex flex-wrap gap-4 border-t border-gray-200 pt-4">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-defualt-text">
-              <input
-                type="checkbox"
-                checked={state.sendLine}
-                onChange={(event) =>
-                  patchState({ sendLine: event.target.checked })
-                }
-                className="accent-brown-100"
-              />
-              ส่งข้อความ LINE
-            </label>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-defualt-text">
-              <input
-                type="checkbox"
-                checked={state.dryRun}
-                onChange={(event) =>
-                  patchState({ dryRun: event.target.checked })
-                }
-                className="accent-brown-100"
-              />
-              Dry run (ทดสอบโดยไม่ส่งจริง)
-            </label>
-          </div>
+          <BubbleMessageForm
+            name={state.name}
+            onNameChange={(name) => patchState({ name })}
+            messageType={state.messageType}
+            onMessageTypeChange={(messageType) => patchState({ messageType })}
+            messageText={state.messageText}
+            onMessageTextChange={(messageText) => patchState({ messageText })}
+            bubble={state.bubble}
+            onBubbleChange={(bubble) => {
+              patchState({ bubble });
+              setActiveTemplateId(null);
+            }}
+            couponImageHint={
+              state.rewardMode === "coupon" ? selectedCoupon?.image_url : null
+            }
+            rewardMode={state.rewardMode}
+            ctaAutoLinked={ctaAutoLinked}
+            onCtaManualEdit={() => setCtaManual(true)}
+            showAdvancedExtras
+            advancedExtras={advancedToggles}
+          />
 
           {submitError ? (
             <p className="text-sm text-red-100">{submitError}</p>
@@ -475,8 +658,14 @@ export default function BroadcastComposer({
           </button>
         </section>
 
-        <aside className={compact ? "" : "xl:sticky xl:top-4 xl:self-start"}>
-          <div className="mb-3 flex items-center justify-between">
+        <aside
+          className={
+            compact
+              ? "lg:sticky lg:top-4 lg:self-start"
+              : "xl:sticky xl:top-4 xl:self-start"
+          }
+        >
+          <div className="mb-3 flex items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-defualt-text">
               Live Preview
             </h3>
@@ -491,8 +680,7 @@ export default function BroadcastComposer({
             partnerName={partnerName}
           />
           <p className="mt-3 text-xs text-gray-100">
-            Preview เป็น mockup ใน Portal — ข้อความจริงจะถูกแปลงเป็น LINE Flex
-            Bubble ฝั่ง backend
+            Preview ตรงกับ LINE Flex ที่ backend ส่ง — ไม่มีรูปจะไม่แสดงบล็อกรูป
           </p>
         </aside>
       </div>

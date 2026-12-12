@@ -1,8 +1,11 @@
+import type { PortalMePartner } from "@/services/auth/types";
 import type {
   BroadcastBubble,
   BroadcastFilters,
   BroadcastReward,
   BroadcastState,
+  DefaultRewardCta,
+  DefaultRewardCtaMap,
 } from "@/services/broadcasts/types";
 
 export const ACCENT_PRESETS = [
@@ -15,6 +18,135 @@ export const ACCENT_PRESETS = [
   "#7C3AED",
   "#DB2777",
 ] as const;
+
+export const HERO_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const HERO_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+
+export type RewardMode = "none" | "coupon" | "points";
+
+/**
+ * Broadcast readiness matches backend token gate.
+ * Never use `line_messaging_enabled` — admins often only paste the Channel Access Token.
+ */
+export function partnerCanBroadcast(
+  partner?: Pick<
+    PortalMePartner,
+    "can_broadcast" | "has_line_channel_access_token" | "line_messaging_enabled"
+  > | null,
+): boolean {
+  if (!partner) return false;
+  if (partner.can_broadcast === true) return true;
+  if (partner.has_line_channel_access_token === true) return true;
+  return false;
+}
+
+export function normalizeRewardCta(
+  value: DefaultRewardCta | false | null | undefined,
+): DefaultRewardCta | null {
+  if (!value || typeof value !== "object") return null;
+  const cta_url = value.cta_url?.trim() || "";
+  const cta_label = value.cta_label?.trim() || "";
+  if (!cta_url) return null;
+  return {
+    cta_label: cta_label || "ดูรายละเอียด",
+    cta_url,
+    reward_type: value.reward_type,
+  };
+}
+
+export function pickDefaultRewardCta(
+  map: DefaultRewardCtaMap | null | undefined,
+  mode: RewardMode,
+): DefaultRewardCta | null {
+  if (!map || mode === "none") return null;
+  return normalizeRewardCta(mode === "coupon" ? map.coupon : map.points);
+}
+
+export function rewardCtaHint(mode: RewardMode): string | null {
+  if (mode === "coupon") return "ลิงก์อัตโนมัติไปหน้าคูปองของฉัน";
+  if (mode === "points") return "ลิงก์อัตโนมัติไปหน้า Point ของฉัน";
+  return null;
+}
+
+export type BubbleTemplateId =
+  | "promo"
+  | "coupon"
+  | "points"
+  | "short";
+
+export type BubbleTemplate = {
+  id: BubbleTemplateId;
+  label: string;
+  description: string;
+  rewardMode: RewardMode;
+  messageType: "bubble" | "text";
+  name: string;
+  bubble: Partial<BroadcastBubble>;
+  messageText?: string;
+};
+
+export const BUBBLE_TEMPLATES: BubbleTemplate[] = [
+  {
+    id: "promo",
+    label: "โปรโมชั่น / ข่าวสาร",
+    description: "ประกาศข่าวสารหรือโปรโมชั่นทั่วไป",
+    rewardMode: "none",
+    messageType: "bubble",
+    name: "โปรโมชั่น",
+    bubble: {
+      title: "โปรโมชั่นพิเศษสำหรับคุณ",
+      body: "ดูรายละเอียดและสิทธิพิเศษได้ที่นี่",
+      cta_label: "ดูรายละเอียด",
+      cta_url: "",
+      accent_color: "#E85D04",
+    },
+  },
+  {
+    id: "coupon",
+    label: "แจกคูปองพิเศษ",
+    description: "แจก Coupon พร้อมลิงก์ไปหน้าคูปอง",
+    rewardMode: "coupon",
+    messageType: "bubble",
+    name: "แจกคูปอง",
+    bubble: {
+      title: "คุณได้รับคูปองพิเศษ!",
+      body: "กดปุ่มด้านล่างเพื่อดูคูปองในบัญชีของคุณ",
+      cta_label: "ดูคูปองของฉัน",
+      cta_url: "",
+      accent_color: "#DC2626",
+    },
+  },
+  {
+    id: "points",
+    label: "แจก Point พิเศษ",
+    description: "แจก Point พร้อมลิงก์ไปประวัติ Point",
+    rewardMode: "points",
+    messageType: "bubble",
+    name: "แจก Point",
+    bubble: {
+      title: "คุณได้รับ Point พิเศษ!",
+      body: "สะสม Point เพื่อแลกของรางวัลได้ทันที",
+      cta_label: "ดู Point ของฉัน",
+      cta_url: "",
+      accent_color: "#0EA5E9",
+    },
+  },
+  {
+    id: "short",
+    label: "ข้อความสั้น",
+    description: "ข้อความสั้น ๆ ไม่มีปุ่มหรือรูป",
+    rewardMode: "none",
+    messageType: "bubble",
+    name: "ข้อความสั้น",
+    bubble: {
+      title: "สวัสดีจากเรา",
+      body: "",
+      cta_label: "",
+      cta_url: "",
+      accent_color: "#1F2937",
+    },
+  },
+];
 
 export const INACTIVE_DAY_PRESETS = [
   { value: 7, label: "ไม่ได้ใช้งานเกิน 7 วัน" },
@@ -51,8 +183,6 @@ export const VERIFIED_OPTIONS = [
   { value: "yes", label: "ยืนยันแล้ว" },
   { value: "no", label: "ยังไม่ยืนยัน" },
 ] as const;
-
-export type RewardMode = "none" | "coupon" | "points";
 
 export type BroadcastComposerState = {
   name: string;

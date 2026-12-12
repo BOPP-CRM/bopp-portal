@@ -22,82 +22,99 @@ export default function LineBubblePreview({
 }: LineBubblePreviewProps) {
   const accent = bubble.accent_color?.trim() || "#E85D04";
   const header = bubble.header_text?.trim() || partnerName || "Broadcast";
-  const title = bubble.title?.trim() || "หัวข้อข้อความ";
-  const body = bubble.body?.trim() || "รายละเอียดสั้น ๆ จะแสดงตรงนี้";
-  const cta = bubble.cta_label?.trim() || "เปิดเลย";
-  const hero = bubble.hero_image_url?.trim();
+  const title = bubble.title?.trim() || "";
+  const body = bubble.body?.trim() || "";
+  const ctaLabel = bubble.cta_label?.trim() || "";
+  const ctaUrl = bubble.cta_url?.trim() || "";
+  const showCta = Boolean(ctaLabel && ctaUrl);
+  const hero = bubble.hero_image_url?.trim() || "";
+  const showReward = rewardMode !== "none" && Boolean(rewardLabel);
 
   return (
-    <div className="overflow-hidden rounded-3xl border border-gray-200 bg-[#748295] shadow-sm">
-      <div className="flex items-center gap-2 bg-[#516073] px-4 py-3 text-white">
-        <div className="flex size-8 items-center justify-center rounded-full bg-white/15 text-xs font-semibold">
+    <div className="mx-auto w-full max-w-[320px] overflow-hidden rounded-2xl border border-gray-200 bg-[#6B7C8F] shadow-sm">
+      <div className="flex items-center gap-2 bg-[#4F6073] px-3 py-2.5 text-white">
+        <div className="flex size-7 items-center justify-center rounded-full bg-[#06C755] text-[10px] font-bold tracking-tight text-white">
           LINE
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">
             {partnerName || "Partner"}
           </p>
-          <p className="text-[11px] text-white/70">Live Preview</p>
+          <p className="text-[10px] text-white/70">Live Preview</p>
         </div>
       </div>
 
-      <div className="space-y-3 bg-[linear-gradient(180deg,#8b9aab_0%,#748295_100%)] px-3 py-4">
-        <div className="ml-auto w-[88%] max-w-[280px]">
+      <div className="bg-[linear-gradient(180deg,#8798AA_0%,#6B7C8F_100%)] px-3 py-3">
+        <div className="ml-auto w-[92%] max-w-[260px]">
           {messageType === "text" ? (
             <div className="rounded-2xl rounded-tr-md bg-white px-3 py-2 text-sm text-defualt-text shadow-sm">
               {messageText?.trim() || "ข้อความ Broadcast"}
             </div>
           ) : (
             <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
-              <div
-                className="px-3 py-2 text-xs font-semibold tracking-wide text-white"
-                style={{ backgroundColor: accent }}
-              >
-                {header}
-              </div>
+              {header ? (
+                <div
+                  className="px-3 py-2 text-xs font-semibold tracking-wide text-white"
+                  style={{ backgroundColor: accent }}
+                >
+                  {header}
+                </div>
+              ) : null}
 
+              {/* Match real LINE Flex: omit hero entirely when no image URL */}
               {hero ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={hero}
                   alt=""
-                  className="aspect-[20/13] w-full object-cover bg-gray-10"
+                  className="aspect-[20/13] w-full bg-gray-10 object-cover"
                   onError={(event) => {
                     event.currentTarget.style.display = "none";
                   }}
                 />
+              ) : null}
+
+              {title || body || showReward || showCta ? (
+                <div className="space-y-2 px-3 py-3">
+                  {title ? (
+                    <p className="text-base font-bold text-defualt-text">
+                      {title}
+                    </p>
+                  ) : null}
+
+                  {body ? (
+                    <p className="whitespace-pre-wrap text-sm leading-5 text-gray-100">
+                      {body}
+                    </p>
+                  ) : null}
+
+                  {showReward ? (
+                    <div
+                      className="rounded-xl border px-3 py-2 text-sm font-medium"
+                      style={{
+                        borderColor: `${accent}55`,
+                        backgroundColor: `${accent}12`,
+                        color: accent,
+                      }}
+                    >
+                      {rewardLabel}
+                    </div>
+                  ) : null}
+
+                  {showCta ? (
+                    <div
+                      className="rounded-xl px-3 py-2 text-center text-sm font-semibold text-white"
+                      style={{ backgroundColor: accent }}
+                    >
+                      {ctaLabel}
+                    </div>
+                  ) : null}
+                </div>
               ) : (
-                <div className="flex aspect-[20/13] items-center justify-center bg-gray-10 text-xs text-gray-100">
-                  Hero image
+                <div className="px-3 py-6 text-center text-xs text-gray-100">
+                  กรอกหัวข้อหรือข้อความเพื่อดูตัวอย่าง
                 </div>
               )}
-
-              <div className="space-y-2 px-3 py-3">
-                <p className="text-base font-bold text-defualt-text">{title}</p>
-                <p className="whitespace-pre-wrap text-sm leading-5 text-gray-100">
-                  {body}
-                </p>
-
-                {rewardMode !== "none" && rewardLabel ? (
-                  <div
-                    className="rounded-xl border px-3 py-2 text-sm font-medium"
-                    style={{
-                      borderColor: `${accent}55`,
-                      backgroundColor: `${accent}12`,
-                      color: accent,
-                    }}
-                  >
-                    {rewardLabel}
-                  </div>
-                ) : null}
-
-                <div
-                  className="rounded-xl px-3 py-2 text-center text-sm font-semibold text-white"
-                  style={{ backgroundColor: accent }}
-                >
-                  {cta}
-                </div>
-              </div>
             </div>
           )}
         </div>
