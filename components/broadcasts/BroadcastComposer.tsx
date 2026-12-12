@@ -473,6 +473,9 @@ export default function BroadcastComposer({
     </div>
   );
 
+  // 1-on-1 composer (member detail modal) already shows the selected member card.
+  const isOneOnOne = Boolean(memberIds && memberIds.length > 0);
+
   const layoutClass = compact
     ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,300px)]"
     : "grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]";
@@ -487,93 +490,95 @@ export default function BroadcastComposer({
         </div>
       ) : null}
 
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h3 className="text-base font-semibold text-defualt-text">
-          กลุ่มเป้าหมาย
-        </h3>
-        <div className="mt-4">
-          <AudienceFilters
-            value={state.filters}
-            onChange={(filters) => {
-              patchState({ filters });
-              setPreview(null);
-            }}
-            tiers={tiers}
-            currencies={currencies}
-            lockedMemberIds={memberIds}
-          />
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => void runPreview()}
-            disabled={previewLoading}
-            className="cursor-pointer rounded-4xl border border-brown-100 px-4 py-2 text-sm font-medium text-brown-100 transition hover:bg-brown-yellow-5 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {previewLoading ? "กำลังนับ..." : "Preview / นับจำนวนสมาชิก"}
-          </button>
-          {preview ? (
-            <p className="text-sm text-defualt-text">
-              พบ{" "}
-              <span className="font-semibold text-brown-100">
-                {formatNumber(preview.count)}
-              </span>{" "}
-              สมาชิก
-            </p>
+      {!isOneOnOne ? (
+        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+          <h3 className="text-base font-semibold text-defualt-text">
+            กลุ่มเป้าหมาย
+          </h3>
+          <div className="mt-4">
+            <AudienceFilters
+              value={state.filters}
+              onChange={(filters) => {
+                patchState({ filters });
+                setPreview(null);
+              }}
+              tiers={tiers}
+              currencies={currencies}
+              lockedMemberIds={memberIds}
+            />
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => void runPreview()}
+              disabled={previewLoading}
+              className="cursor-pointer rounded-4xl border border-brown-100 px-4 py-2 text-sm font-medium text-brown-100 transition hover:bg-brown-yellow-5 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {previewLoading ? "กำลังนับ..." : "Preview / นับจำนวนสมาชิก"}
+            </button>
+            {preview ? (
+              <p className="text-sm text-defualt-text">
+                พบ{" "}
+                <span className="font-semibold text-brown-100">
+                  {formatNumber(preview.count)}
+                </span>{" "}
+                สมาชิก
+              </p>
+            ) : null}
+          </div>
+          {previewError ? (
+            <p className="mt-2 text-sm text-red-100">{previewError}</p>
           ) : null}
-        </div>
-        {previewError ? (
-          <p className="mt-2 text-sm text-red-100">{previewError}</p>
-        ) : null}
-        {preview?.coupon_pool ? (
-          <div
-            className={`mt-3 rounded-xl px-3 py-2 text-sm ${
-              preview.coupon_pool.sufficient
-                ? "bg-brown-yellow-5 text-brown-100"
-                : "border border-red-200 bg-red-50 text-red-100"
-            }`}
-          >
-            Coupon เหลือ {formatNumber(preview.coupon_pool.available)} โค้ด
-            {preview.coupon_pool.sufficient
-              ? " · พอสำหรับสมาชิกที่ตรงเงื่อนไข"
-              : ` · ไม่พอสำหรับ ${formatNumber(preview.count)} คน`}
-          </div>
-        ) : null}
-        {preview && preview.sample.length > 0 ? (
-          <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-gray-10 text-gray-100">
-                <tr>
-                  <th className="px-3 py-2 font-medium">ชื่อ</th>
-                  <th className="px-3 py-2 font-medium">Tier</th>
-                  <th className="px-3 py-2 font-medium">เบอร์</th>
-                  <th className="px-3 py-2 font-medium">ใช้งานล่าสุด</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.sample.map((sample) => (
-                  <tr key={sample.id} className="border-t border-gray-200">
-                    <td className="px-3 py-2 text-defualt-text">
-                      {sample.display_name}
-                    </td>
-                    <td className="px-3 py-2 text-gray-100">
-                      {sample.tier || "-"}
-                    </td>
-                    <td className="px-3 py-2 text-gray-100">
-                      {sample.phone_masked || "-"}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-gray-100">
-                      {formatDateTimeDisplay(
-                        sample.last_active ?? sample.last_active_at,
-                      )}
-                    </td>
+          {preview?.coupon_pool ? (
+            <div
+              className={`mt-3 rounded-xl px-3 py-2 text-sm ${
+                preview.coupon_pool.sufficient
+                  ? "bg-brown-yellow-5 text-brown-100"
+                  : "border border-red-200 bg-red-50 text-red-100"
+              }`}
+            >
+              Coupon เหลือ {formatNumber(preview.coupon_pool.available)} โค้ด
+              {preview.coupon_pool.sufficient
+                ? " · พอสำหรับสมาชิกที่ตรงเงื่อนไข"
+                : ` · ไม่พอสำหรับ ${formatNumber(preview.count)} คน`}
+            </div>
+          ) : null}
+          {preview && preview.sample.length > 0 ? (
+            <div className="mt-4 overflow-x-auto rounded-xl border border-gray-200">
+              <table className="min-w-full text-left text-sm">
+                <thead className="bg-gray-10 text-gray-100">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">ชื่อ</th>
+                    <th className="px-3 py-2 font-medium">Tier</th>
+                    <th className="px-3 py-2 font-medium">เบอร์</th>
+                    <th className="px-3 py-2 font-medium">ใช้งานล่าสุด</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-      </section>
+                </thead>
+                <tbody>
+                  {preview.sample.map((sample) => (
+                    <tr key={sample.id} className="border-t border-gray-200">
+                      <td className="px-3 py-2 text-defualt-text">
+                        {sample.display_name}
+                      </td>
+                      <td className="px-3 py-2 text-gray-100">
+                        {sample.tier || "-"}
+                      </td>
+                      <td className="px-3 py-2 text-gray-100">
+                        {sample.phone_masked || "-"}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-gray-100">
+                        {formatDateTimeDisplay(
+                          sample.last_active ?? sample.last_active_at,
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className={layoutClass}>
         <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
