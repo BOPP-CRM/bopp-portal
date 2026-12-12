@@ -10,7 +10,11 @@ import type {
   DefaultRewardCtaMap,
   PortalBroadcast,
 } from "@/services/broadcasts/types";
-import { toDatetimeLocalValue } from "@/utils/datetime";
+import {
+  getThaiDatetimeLocalValue,
+  toBangkokIsoDateTime,
+  toDatetimeLocalValue,
+} from "@/utils/datetime";
 
 export const ACCENT_PRESETS = [
   "#E85D04",
@@ -438,11 +442,11 @@ export function clearFilterChip(
       lastActiveTo: "",
     };
   }
-  if (chipId.startsWith("tier:")) {
-    const tierId = Number(chipId.slice("tier:".length));
+  if (chipId === "tier" || chipId.startsWith("tier:")) {
+    // Category-level clear: remove every selected Tier (OR group).
     return {
       ...form,
-      tierIds: form.tierIds.filter((id) => id !== tierId),
+      tierIds: [],
     };
   }
   if (chipId.startsWith("extra:")) {
@@ -483,11 +487,14 @@ export function buildFilterSummaryChips(
     });
   }
 
-  for (const tierId of form.tierIds) {
-    const tier = context.tiers.find((item) => item.id === tierId);
+  if (form.tierIds.length > 0) {
+    const tierNames = form.tierIds.map((tierId) => {
+      const tier = context.tiers.find((item) => item.id === tierId);
+      return tier?.name ?? String(tierId);
+    });
     chips.push({
-      id: `tier:${tierId}`,
-      label: `Tier: ${tier?.name ?? tierId}`,
+      id: "tier",
+      label: `Tier: ${tierNames.join(" หรือ ")}`,
     });
   }
 
@@ -916,6 +923,166 @@ export function isInvalidHeroImageUrl(value?: string | null): boolean {
   return Boolean(trimmed) && !trimmed.startsWith("https://");
 }
 
+function parseFilledNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+/**
+ * Step 1 (กลุ่มเป้าหมาย): valid by default; flag invalid ranges / numeric values
+ * when filter fields are partially filled with bad data.
+ */
+export function getAudienceStepIssues(form: BroadcastFiltersForm): string[] {
+  const issues: string[] = [];
+
+  const pointsMin = parseFilledNumber(form.pointsMin);
+  const pointsMax = parseFilledNumber(form.pointsMax);
+  if (form.pointsMin.trim() && Number.isNaN(pointsMin as number)) {
+    issues.push("ค่า Point ขั้นต่ำไม่ถูกต้อง");
+  } else if (pointsMin !== null && !Number.isNaN(pointsMin) && pointsMin < 0) {
+    issues.push("ค่า Point ขั้นต่ำต้องไม่ติดลบ");
+  }
+  if (form.pointsMax.trim() && Number.isNaN(pointsMax as number)) {
+    issues.push("ค่า Point สูงสุดไม่ถูกต้อง");
+  } else if (pointsMax !== null && !Number.isNaN(pointsMax) && pointsMax < 0) {
+    issues.push("ค่า Point สูงสุดต้องไม่ติดลบ");
+  }
+  if (
+    pointsMin !== null &&
+    pointsMax !== null &&
+    !Number.isNaN(pointsMin) &&
+    !Number.isNaN(pointsMax) &&
+    pointsMin > pointsMax
+  ) {
+    issues.push("ช่วง Point ไม่ถูกต้อง (จาก ต้องไม่มากกว่า ถึง)");
+  }
+
+  const ageMin = parseFilledNumber(form.ageMin);
+  const ageMax = parseFilledNumber(form.ageMax);
+  if (form.ageMin.trim() && Number.isNaN(ageMin as number)) {
+    issues.push("อายุขั้นต่ำไม่ถูกต้อง");
+  } else if (ageMin !== null && !Number.isNaN(ageMin) && ageMin < 0) {
+    issues.push("อายุขั้นต่ำต้องไม่ติดลบ");
+  }
+  if (form.ageMax.trim() && Number.isNaN(ageMax as number)) {
+    issues.push("อายุสูงสุดไม่ถูกต้อง");
+  } else if (ageMax !== null && !Number.isNaN(ageMax) && ageMax < 0) {
+    issues.push("อายุสูงสุดต้องไม่ติดลบ");
+  }
+  if (
+    ageMin !== null &&
+    ageMax !== null &&
+    !Number.isNaN(ageMin) &&
+    !Number.isNaN(ageMax) &&
+    ageMin > ageMax
+  ) {
+    issues.push("ช่วงอายุไม่ถูกต้อง (จาก ต้องไม่มากกว่า ถึง)");
+  }
+
+  if (form.signupFrom && form.signupTo && form.signupFrom > form.signupTo) {
+    issues.push("ช่วงวันที่สมัครไม่ถูกต้อง (จาก ต้องไม่มากกว่า ถึง)");
+  }
+
+  if (
+    form.inactiveDays <= 0 &&
+    form.lastActiveFrom &&
+    form.lastActiveTo &&
+    form.lastActiveFrom > form.lastActiveTo
+  ) {
+    issues.push("ช่วงวันใช้งานล่าสุดไม่ถูกต้อง (จาก ต้องไม่มากกว่า ถึง)");
+  }
+
+  return issues;
+}
+
+/** Step 2 (ข้อความ): Broadcast name, message/bubble content, reward fields. */
+export function getMessageStepIssues(state: BroadcastComposerState): string[] {
+  const issues: string[] = [];
+
+  if (!state.name.trim()) {
+    issues.push("กรุณาระบุชื่อ Broadcast");
+  }
+
+  if (state.messageType === "bubble") {
+    if (!state.bubble.title?.trim()) {
+      issues.push("กรุณาระบุ Title ของ Bubble");
+    }
+    const ctaUrl = state.bubble.cta_url?.trim() || "";
+    if (ctaUrl && !ctaUrl.startsWith("https://")) {
+      issues.push("CTA URL ต้องขึ้นต้นด้วย https://");
+    }
+    if (isInvalidHeroImageUrl(state.bubble.hero_image_url)) {
+      issues.push("รูป Hero ต้องเป็น URL แบบ https");
+    }
+    if (state.bubble.cta_label?.trim() && !state.bubble.cta_url?.trim()) {
+      issues.push(
+        "กรุณาระบุ CTA URL เมื่อมีข้อความปุ่มกด หรือเลือกของรางวัลเพื่อใช้ลิงก์อัตโนมัติ",
+      );
+    }
+  } else if (!state.messageText.trim()) {
+    issues.push("กรุณาระบุข้อความ");
+  }
+
+  if (state.rewardMode === "coupon" && state.couponId <= 0) {
+    issues.push("กรุณาเลือก Coupon");
+  }
+  if (state.rewardMode === "points") {
+    const value = Number(state.pointValue);
+    if (!value || value <= 0) {
+      issues.push("กรุณาระบุจำนวน Point ที่ถูกต้อง");
+    }
+    if (state.pointCurrencyId <= 0) {
+      issues.push("กรุณาเลือกสกุล Point");
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Step 3 (ส่งตอนไหน): "now" is always valid; "later" needs ≥1 valid future time.
+ */
+export function getScheduleStepIssues(state: BroadcastComposerState): string[] {
+  if (state.scheduleMode !== "later") return [];
+
+  if (state.scheduledLocalTimes.length === 0) {
+    return ["กรุณาเพิ่มเวลารอบส่งล่วงหน้าอย่างน้อย 1 รอบ"];
+  }
+
+  const invalidFormat = state.scheduledLocalTimes.some(
+    (value) => !toBangkokIsoDateTime(value),
+  );
+  if (invalidFormat) {
+    return ["รูปแบบวันเวลาส่งล่วงหน้าไม่ถูกต้อง"];
+  }
+
+  const nowLocal = getThaiDatetimeLocalValue();
+  const hasFuture = state.scheduledLocalTimes.some((value) => value > nowLocal);
+  if (!hasFuture) {
+    return ["กรุณาเลือกเวลาส่งล่วงหน้าที่เป็นอนาคตอย่างน้อย 1 รอบ"];
+  }
+
+  return [];
+}
+
+export function getStepIssues(
+  state: BroadcastComposerState,
+  stepId: BroadcastWizardStep,
+): string[] {
+  switch (stepId) {
+    case "audience":
+      return getAudienceStepIssues(state.filters);
+    case "message":
+      return getMessageStepIssues(state);
+    case "schedule":
+      return getScheduleStepIssues(state);
+    default:
+      return [];
+  }
+}
+
 /**
  * Strip decorative reward emojis so Live Preview matches real LINE Flex text
  * (bopp-odoo build_reward_highlight no longer prefixes 🎁 / ✨).
@@ -1006,7 +1173,9 @@ export function audienceSummaryFromBroadcast(
     parts.push(`สมาชิก ${filters.member_ids.length} คน`);
   }
   if (filters.tiers && filters.tiers.length > 0) {
-    parts.push(`Tier: ${filters.tiers.map((tier) => tier.name).join(", ")}`);
+    parts.push(
+      `Tier: ${filters.tiers.map((tier) => tier.name).join(" หรือ ")}`,
+    );
   } else if (filters.tier_ids && filters.tier_ids.length > 0) {
     parts.push(`Tier × ${filters.tier_ids.length}`);
   }
@@ -1019,7 +1188,7 @@ export function audienceSummaryFromBroadcast(
   if (typeof filters.birth_month === "number" && filters.birth_month > 0) {
     parts.push(`เดือนเกิด ${filters.birth_month}`);
   }
-  return parts.length > 0 ? parts.join(" · ") : "ทุกสมาชิก";
+  return parts.length > 0 ? parts.join(" และ ") : "ทุกสมาชิก";
 }
 
 export function messageTitleFromBroadcast(broadcast: PortalBroadcast): string {
